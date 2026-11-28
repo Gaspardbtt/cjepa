@@ -1,9 +1,13 @@
-"""Run the 8-condition history ablation on every measured window (no threshold filter).
+"""Run the 8-condition ablation on every measured window (no threshold filter).
 
-Condition 0 = reference (full history); condition k+1 = slot k hidden at steps 1-5.
+Condition 0 = reference (full history); condition k+1 = slot k ablated:
+  --ablation history (default): slot k hidden at steps 1-5 (mask tokens, anchor kept);
+  --ablation removal: slot k removed entirely -- no token can attend to any token of
+    slot k (anchor, history, future queries), via an attention key mask in every layer.
+    Equivalent to deleting its 16 tokens (LayerNorm/MLP act per token, no slot embedding).
 err[i, c, s] = ||z_hat[c, s] - z[s]||^2 at the target position (frame T+1).
 
-Saved in errors_<model>.npz:
+Saved in errors_<model>.npz (errors_<model>_removal.npz for --ablation removal):
   err            [n, 8, 7]       main analysis (h=1)
   horizons       [H]             horizons saved (--horizons, default 1..10)
   err_h          [n, 8, H, 7]    same conditions at those horizons (NaN past the video)
@@ -14,7 +18,7 @@ Saved in errors_<model>.npz:
 
 Usage:
   uv run python -m ablation.run_ablation --model cjepa --device cpu [--limit N] [--check]
-      [--horizons 1 2 5] [--target-hidden]
+      [--horizons 1 2 5] [--target-hidden] [--ablation {history,removal}]
   debug on one window, outside results/:
   ... --windows matching_preprocess_val/windows_example.json --results-dir <dir> --check
 """
@@ -105,15 +109,42 @@ def masked_input(
     return rearrange(x, "c t s d -> c (t s) d")
 
 
+def build_removal_key_mask(device: str) -> torch.Tensor:
+    """[N_CONDITIONS, T*S] bool, True = token unreadable. Row k+1 removes slot k."""
+    S, T = config.NUM_SLOTS, config.TOTAL_FRAMES
+    key_mask = torch.zeros(config.N_CONDITIONS, T * S, dtype=torch.bool, device=device)
+    for k in range(S):
+        key_mask[k + 1, k::S] = True  # token index = t * S + s
+    return key_mask
+
+
+def transformer_forward(
+    transformer: torch.nn.Module, x: torch.Tensor, key_mask: torch.Tensor | None
+) -> torch.Tensor:
+    """Same computation as NonCausalTransformer.forward, plus an optional key mask."""
+    for attn, ff in transformer.layers:
+        attn_out, _ = attn(x, x, x, key_padding_mask=key_mask, need_weights=False)
+        x = x + attn_out
+        x = x + ff(x)
+    return transformer.norm(x)
+
+
 @torch.no_grad()
 def predict_conditions(
-    history: torch.Tensor, masks: torch.Tensor, predictor: MaskedSlotPredictor
+    history: torch.Tensor,
+    masks: torch.Tensor,
+    predictor: MaskedSlotPredictor,
+    key_mask: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """history: [6, S, D] -> predictions at all steps for each condition [C, T, S, D]."""
     S, D = history.shape[1:]
     slots = torch.zeros(config.TOTAL_FRAMES, S, D, device=history.device)
     slots[: config.HISTORY_FRAMES] = history
-    out = predictor.transformer(masked_input(slots, masks, predictor))
+    x = masked_input(slots, masks, predictor)
+    if key_mask is None:
+        out = predictor.transformer(x)
+    else:
+        out = transformer_forward(predictor.transformer, x, key_mask)
     out = predictor.to_out(out)
     return rearrange(out, "c (t s) d -> c t s d", t=config.TOTAL_FRAMES, s=S)
 
@@ -146,20 +177,26 @@ def check_window(
     masks: torch.Tensor,
     predictor: MaskedSlotPredictor,
     target_hidden: bool,
+    key_mask: torch.Tensor | None,
 ) -> None:
     """Dev sanity checks (NOTES.md), printed for one window."""
-    pred = predict_conditions(history, masks, predictor)[0, config.TARGET_POSITION]
+    pred = predict_conditions(history, masks, predictor, key_mask)[0, config.TARGET_POSITION]
     ref = predictor.inference(history.unsqueeze(0))[0, 0]
     max_diff = (pred - ref).abs().max().item()
     print(f"  [check] cond 0 vs inference(): max |diff| = {max_diff:.2e}")
     if not torch.allclose(pred, ref, atol=1e-5):
         raise AssertionError("Reference condition differs from predictor.inference()")
 
-    again = predict_conditions(history, masks, predictor)[: config.N_CONDITIONS, config.TARGET_POSITION]
+    again = predict_conditions(history, masks, predictor, key_mask)[
+        : config.N_CONDITIONS, config.TARGET_POSITION
+    ]
     again_err = ((again - target) ** 2).sum(-1).cpu().numpy()
     if not np.array_equal(again_err, err):
         raise AssertionError("Two passes give different errors (non-deterministic)")
     print("  [check] deterministic: OK")
+
+    if key_mask is not None:
+        check_removal(history, masks[:1], predictor)
 
     if target_hidden:
         pair_masks = build_target_hidden_masks().to(history.device)
@@ -187,6 +224,32 @@ def check_window(
         )
 
 
+@torch.no_grad()
+def check_removal(
+    history: torch.Tensor, ref_mask: torch.Tensor, predictor: MaskedSlotPredictor
+) -> None:
+    """Key-masked forward == original forward (no removal) and == deleting slot k tokens."""
+    S, D = history.shape[1:]
+    slots = torch.zeros(config.TOTAL_FRAMES, S, D, device=history.device)
+    slots[: config.HISTORY_FRAMES] = history
+    x = masked_input(slots, ref_mask, predictor)  # [1, T*S, D]
+    tf = predictor.transformer
+    diff = (transformer_forward(tf, x, None) - tf(x)).abs().max().item()
+    if diff > 1e-5:
+        raise AssertionError(f"transformer_forward != original forward ({diff:.2e})")
+    key_mask = build_removal_key_mask(str(history.device))
+    worst = 0.0
+    for k in range(S):
+        keep = (~key_mask[k + 1]).nonzero().squeeze(1)
+        masked = transformer_forward(tf, x, key_mask[k + 1 : k + 2])[:, keep]
+        deleted = transformer_forward(tf, x[:, keep], None)
+        worst = max(worst, (masked - deleted).abs().max().item())
+    if worst > 1e-4:
+        raise AssertionError(f"Key mask != token deletion ({worst:.2e})")
+    print(f"  [check] removal: no-mask forward == original ({diff:.1e}), "
+          f"key mask == deletion for all slots ({worst:.1e}): OK")
+
+
 def run(
     model: str,
     device: str,
@@ -196,8 +259,12 @@ def run(
     results_dir: Path,
     horizons: list[int],
     target_hidden: bool,
+    ablation: str,
 ) -> None:
     horizons = sorted(set(horizons))
+    config.suffix(ablation)  # validates the name
+    if ablation == "removal" and target_hidden:
+        raise ValueError("--target-hidden is only defined for --ablation history")
     if not horizons or not set(horizons) <= set(config.HORIZONS):
         raise ValueError(f"Horizons must be in {list(config.HORIZONS)}, got {horizons}")
     torch.manual_seed(0)
@@ -213,6 +280,10 @@ def run(
     slots_npz = np.load(config.SLOTS_SUBSET_PATH)
     predictor = load_predictor(model, device)
     masks = build_masks().to(device)
+    key_mask = None
+    if ablation == "removal":
+        masks = masks[:1].expand_as(masks).clone()  # every condition sees the full history
+        key_mask = build_removal_key_mask(device)
     if target_hidden:
         masks = torch.cat([masks, build_target_hidden_masks().to(device)])
     S, C = config.NUM_SLOTS, config.N_CONDITIONS
@@ -232,7 +303,9 @@ def run(
         history = torch.from_numpy(history_np).float().to(device)
         future = torch.from_numpy(future_np).float().to(device)  # [H, S, D]
         target = future[0]
-        pred = predict_conditions(history, masks, predictor)[:, config.HISTORY_FRAMES :]
+        pred = predict_conditions(history, masks, predictor, key_mask)[
+            :, config.HISTORY_FRAMES :
+        ]
         sq = ((pred - future) ** 2).sum(-1).cpu().numpy()  # [n_masks, 10, S]
         errors[i] = sq[:C, 0]  # main analysis: h=1, always saved
         errors_h[i] = sq[:C, h_idx]
@@ -243,15 +316,18 @@ def run(
             errors_tgt_hidden[i] = pair[np.arange(S), :, :, np.arange(S)]  # slot = t
         if check:
             print(f"Window {w['video_id']}/{w['event_index']}:")
-            check_window(history, target, errors[i], w, masks, predictor, target_hidden)
+            check_window(
+                history, target, errors[i], w, masks, predictor, target_hidden, key_mask
+            )
         if (i + 1) % 100 == 0:
             print(f"{i + 1}/{len(windows)} windows")
 
     results_dir.mkdir(parents=True, exist_ok=True)
-    out_path = results_dir / config.errors_path(model).name
+    out_path = results_dir / config.errors_path(model, ablation).name
     arrays = {
         "err": errors,
         "horizons": np.array(horizons),
+        "ablation": np.array(ablation),
         "err_h": errors_h,
         "err_copy": errors_copy,
     }
@@ -296,10 +372,14 @@ def main() -> None:
         "--target-hidden", action="store_true",
         help="also run the target-hidden variant (49 more masks, ~7x slower)",
     )
+    parser.add_argument(
+        "--ablation", default="history", choices=config.ABLATIONS,
+        help="history: hide slot k at steps 1-5 (anchor kept); removal: remove slot k entirely",
+    )
     args = parser.parse_args()
     run(
         args.model, args.device, args.limit, args.check, args.windows, args.results_dir,
-        args.horizons, args.target_hidden,
+        args.horizons, args.target_hidden, args.ablation,
     )
 
 

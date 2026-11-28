@@ -28,8 +28,20 @@ FIGURES_DIR = REPO_ROOT / "figures"
 ERRORS_INDEX_PATH = RESULTS_DIR / "errors_index.csv"
 
 
-def errors_path(model: str) -> Path:
-    return RESULTS_DIR / f"errors_{model}.npz"
+# history: slot k hidden at steps 1-5 (anchor kept); removal: every token of slot k
+# (anchor, history, future queries) made unreadable by all tokens (attention key mask).
+ABLATIONS = ("history", "removal")
+
+
+def suffix(ablation: str) -> str:
+    """File-name suffix of an ablation ('' for history, so old files keep their names)."""
+    if ablation not in ABLATIONS:
+        raise ValueError(f"Unknown ablation {ablation!r}, expected one of {ABLATIONS}")
+    return "" if ablation == "history" else f"_{ablation}"
+
+
+def errors_path(model: str, ablation: str = "history") -> Path:
+    return RESULTS_DIR / f"errors_{model}{suffix(ablation)}.npz"
 
 
 # --- Predictor architecture (must match checkpoints, loaded strict) ---------
@@ -54,6 +66,11 @@ FRAME_STEP = 2  # frameskip used in training (scripts/clevrer/train_cjepa_from_s
 HORIZONS = range(1, PRED_FRAMES + 1)  # h=1..10 <-> positions 6..15 <-> frame T+1+2(h-1)
 AGG_HORIZONS = range(1, 6)  # aggregate: errors summed over h=1..5 (positions 6-10)
 ANNOTATION_DIR = REPO_ROOT / "data" / "CLEVRER" / "clevrer_annotation" / "val"
+
+
+# Evaluation window after the collision (fixed 28/11): skip k steps, evaluate the next h
+# -> steps k+1..k+h = 4..10 = frames T+7..T+19 (errors summed over these steps).
+EVAL_WINDOW = (3, 7)
 
 
 def horizon_frame(target_frame: int, h: int) -> int:

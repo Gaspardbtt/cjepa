@@ -57,8 +57,8 @@ def in_split(video_id: int, split: str) -> bool:
 
 
 # --- Join errors <-> windows ---------------------------------------------------
-def load_errors(results_dir: Path, model: str) -> np.ndarray | None:
-    path = results_dir / f"errors_{model}.npz"
+def load_errors(results_dir: Path, model: str, ablation: str = "history") -> np.ndarray | None:
+    path = results_dir / config.errors_path(model, ablation).name
     if not path.exists():
         return None
     err = np.load(path)["err"]
@@ -413,6 +413,10 @@ def main() -> None:
         help="debug: flags only, print, write nothing",
     )
     parser.add_argument(
+        "--ablation", default="history", choices=config.ABLATIONS,
+        help="which run_ablation output to analyze; outputs get a _<ablation> suffix",
+    )
+    parser.add_argument(
         "--horizons", type=int, nargs="+", default=None,
         help="horizons for table_horizon (default: all saved by run_ablation)",
     )
@@ -424,10 +428,12 @@ def main() -> None:
     errors = {
         m: e
         for m in config.CKPT_PATHS
-        if (e := load_errors(args.results_dir, m)) is not None
+        if (e := load_errors(args.results_dir, m, args.ablation)) is not None
     }
     if not errors:
-        raise FileNotFoundError(f"No errors_<model>.npz in {args.results_dir}")
+        raise FileNotFoundError(
+            f"No errors_<model>{config.suffix(args.ablation)}.npz in {args.results_dir}"
+        )
     for m, e in errors.items():
         if len(e) != len(index):
             raise ValueError(
@@ -476,15 +482,16 @@ def main() -> None:
             print({k: round(v, 4) if isinstance(v, float) else v for k, v in r.items()})
         return
 
+    sfx = config.suffix(args.ablation)
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    write_csv(args.out_dir / "instances.csv", all_instances)
-    write_csv(args.out_dir / "table_main.csv", tables["main"])
-    write_csv(args.out_dir / "table_robustness.csv", tables["robustness"])
-    write_csv(args.out_dir / "table_by_candidates.csv", cand_rows)
+    write_csv(args.out_dir / f"instances{sfx}.csv", all_instances)
+    write_csv(args.out_dir / f"table_main{sfx}.csv", tables["main"])
+    write_csv(args.out_dir / f"table_robustness{sfx}.csv", tables["robustness"])
+    write_csv(args.out_dir / f"table_by_candidates{sfx}.csv", cand_rows)
 
     npz_by_model = {}
     for m in errors:
-        z = np.load(args.results_dir / f"errors_{m}.npz")
+        z = np.load(args.results_dir / config.errors_path(m, args.ablation).name)
         if not {"err_h", "err_copy"} <= set(z.files):
             print(f"errors_{m}.npz has no horizon data: rerun run_ablation for table_horizon")
             continue
@@ -497,7 +504,7 @@ def main() -> None:
         saved = [{int(h) for h in z["horizons"]} for z in npz_by_model.values()]
         horizons = sorted(args.horizons) if args.horizons else sorted(set.intersection(*saved))
         write_csv(
-            args.out_dir / "table_horizon.csv",
+            args.out_dir / f"table_horizon{sfx}.csv",
             horizon_rows(windows, npz_by_model, rows, args.split, horizons),
         )
 

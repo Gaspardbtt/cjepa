@@ -39,6 +39,32 @@ Options de `run_ablation` :
 - `--horizons 1 3 5` : horizons sauvegardés (par défaut 1 à 10). h = 1 est toujours calculé pour le résultat principal ;
 - `--target-hidden` : ajoute la variante « cible cachée ». Elle demande 49 masques de plus, donc environ 7 fois plus de temps. Désactivée par défaut.
 
+- `--ablation removal` : retire le slot k **entièrement** (ancre, historique, requêtes futures). Aucun token ne peut plus le lire, ce qui revient exactement à supprimer ses tokens. La sortie va dans `errors_<model>_removal.npz`. Par défaut, `history` cache seulement l'historique de k aux pas 1–5.
+
+Ablation « objet retiré », de bout en bout :
+```bash
+uv run python -m ablation.run_ablation --model cjepa --ablation removal
+uv run python -m ablation.run_ablation --model ocjepa --ablation removal
+uv run python -m ablation.analyze --ablation removal       # tableaux *_removal.csv
+uv run python -m ablation.analyze_gap --ablation removal   # fenêtre (3, 7), grille (k, h), heatmaps
+```
+
+Fenêtre d'évaluation figée : `config.EVAL_WINDOW = (k, h) = (3, 7)`. On saute les pas 1–3 et on somme les erreurs des pas 4–10 (T+7…T+19). Le résultat est dans `results/table_eval_window*.csv`.
+
+Comparer C-JEPA et OC-JEPA, sans modèle et à la fenêtre (3, 7) :
+```bash
+uv run python -m ablation.compare_models --ablation removal   # -> results/compare_models_removal.csv
+uv run python -m ablation.compare_models --ablation history   # -> results/compare_models_history.csv
+```
+Mesures calculées :
+- **top-1 direct et inverse** ;
+- **AUROC sur toutes les paires d'objets**, avec pour vérité les collisions annotées ;
+- **SNR du partenaire**, mesuré par rapport au bruit des slots de fond ;
+- **rapport p/self** ;
+- **coût des collisions** : erreur sur A et B ÷ erreur sur les objets sans collision.
+
+Chaque mesure a son IC 95 % et la différence appariée C-JEPA − OC-JEPA.
+
 Options de `analyze` :
 - `--horizons 1 3` : horizons à mettre dans `table_horizon.csv`. Par défaut, tous ceux qui ont été sauvegardés.
 - L'agrégat `sum_1-5` n'est calculé que si les horizons 1 à 5 sont tous présents.

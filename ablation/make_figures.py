@@ -456,7 +456,9 @@ def fig2() -> None:
 
 
 # --- Figure 4: counterfactual ------------------------------------------------------------
-F4_EXAMPLE = (12958, 0)  # (video_id, event_index); chosen for clarity, see --f4-candidates
+# (video_id, event_index, target slot): perfectly matched window (coverage 100% / 0%),
+# chosen for clarity among the --f4-candidates
+F4_EXAMPLE = (14805, 0, 4)
 
 
 def read_frames(video_id: int, frames: list[int]) -> dict[int, np.ndarray]:
@@ -512,42 +514,42 @@ def cf_example(model: str, key: tuple[int, int], target_slot: int | None = None)
     }
 
 
-def draw_example(ax: plt.Axes, ex: dict[str, Any]) -> None:
+def draw_example(ax: plt.Axes, ex: dict[str, Any], legend: bool = True) -> None:
+    """Trajectories of target A only: B's decoded centroid is biased by its mask spilling
+    onto the floor (it looks far from A at contact), so it is not drawn."""
     frames, imgs = ex["frames"], ex["imgs"]
     th = config.HISTORY_FRAMES
     first, last_obs, end = imgs[frames[0]], imgs[frames[th - 1]], imgs[frames[-1]]
     img = 0.25 * first + 0.35 * last_obs + 0.4 * end  # stroboscopic: start, contact, end
-    real, sA, sB = ex["real"], ex["sA"], ex["sB"]
+    real, sA = ex["real"], ex["sA"]
     ax.imshow(0.8 * img + 0.2, zorder=0)
-    ax.plot(*real[:, sB].T, "-", color=MUTED, lw=2.5, zorder=2)
-    ax.plot(*real[:, sA].T, "-", color=INK, lw=3, zorder=3)
-    ax.plot(*ex["line"].T, "--", color=INK_2, lw=2.2, zorder=3)
-    ax.plot(*ex["with_b"].T, "-o", color=WITH_B, lw=2.5, ms=5, zorder=4)
-    ax.plot(*ex["without_b"].T, "-o", color=WITHOUT_B, lw=2.5, ms=5, zorder=4)
-    ax.plot(*ex["collision"], marker="*", ms=22, color=COLLISION, mec=SURFACE, zorder=5)
-    labels = [
-        (real[-1, sA], "A, real", INK),
-        (real[-1, sB], "B, real", MUTED),
-        (ex["line"][-1], "A without collision\n(straight line)", INK_2),
-        (ex["with_b"][-1], "predicted A, B present", WITH_B),
-        (ex["without_b"][-1], "predicted A, B removed", WITHOUT_B),
+    series = [
+        (real[:, sA], {"ls": "-", "color": INK, "lw": 3.2}, "A, real trajectory"),
+        (ex["line"], {"ls": "--", "color": INK_2, "lw": 2.6}, "A without collision (straight line)"),
+        (ex["with_b"], {"ls": "-", "marker": "o", "color": WITH_B, "lw": 2.6, "ms": 6},
+         "A predicted, B present"),
+        (ex["without_b"], {"ls": "-", "marker": "o", "color": WITHOUT_B, "lw": 2.6, "ms": 6},
+         "A predicted, B removed"),
     ]
-    for (x, y), text, color in labels:
-        ax.annotate(text, (x, y), xytext=(8, 0), textcoords="offset points", fontsize=12,
-                    color=color, weight="bold", va="center",
-                    bbox={"facecolor": SURFACE, "edgecolor": "none", "alpha": 0.75, "pad": 1})
-    pts = np.vstack([real[:, sA], real[:, sB], ex["line"], ex["with_b"], ex["without_b"]])
+    for pts, style, label in series:
+        ax.plot(*pts.T, zorder=3, label=label, **style)
+    ax.plot(*ex["collision"], ls="none", marker="*", ms=24, color=COLLISION, mec=SURFACE,
+            zorder=5, label="collision with B")
+    if legend:
+        ax.legend(loc="upper right", fontsize=12.5, frameon=True, facecolor=SURFACE,
+                  edgecolor="none", framealpha=0.9, borderpad=0.8)
+    pts = np.vstack([s_[0] for s_ in series])
     pts = pts[~np.isnan(pts).any(1)]
-    x0, y0 = pts.min(0) - 60
-    x1, y1 = pts.max(0) + [200, 60]
+    x0, y0 = pts.min(0) - 70
+    x1, y1 = pts.max(0) + 70
     H, W = img.shape[:2]
-    ax.set_xlim(max(0, x0), min(W, x1))
-    ax.set_ylim(min(H, y1), max(0, y0))
+    ax.set_xlim(max(0, x0 - 40), min(W, x1 + 160))  # room for the legend on the right
+    ax.set_ylim(min(H, y1), max(0, y0 - 40))
     ax.set_axis_off()
 
 
 def fig4() -> None:
-    ex = cf_example("cjepa", F4_EXAMPLE)
+    ex = cf_example("cjepa", F4_EXAMPLE[:2], target_slot=F4_EXAMPLE[2])
     rows = read_numbers()
     fig, axes = plt.subplots(1, 2, figsize=(20, 7), gridspec_kw={"width_ratios": [1.7, 1]})
     draw_example(axes[0], ex)
@@ -580,7 +582,7 @@ def fig4() -> None:
     ax.grid(axis="y", color=GRID, lw=0.8, zorder=0)
     ax.legend(loc="upper left", fontsize=12)
     ax.set_title(f"(b) Over {n} target objects with a clear deflection", loc="left")
-    fig.text(0.5, -0.03, "Positions = centroids of slot masks decoded by VideoSAUR. "
+    fig.text(0.5, -0.03, "Positions = centroids of slot masks decoded by VideoSAUR (partner B not drawn). "
              "Background: frames T−11, T−1 and T+19 overlaid. ★ = collision. "
              "Example chosen for clarity; 95% CI by video bootstrap.",
              ha="center", fontsize=12, color=INK_2)
@@ -594,14 +596,15 @@ def f4_candidates() -> None:
 
     perfect = {(w["video_id"], w["event_index"])
                for w in load_windows(config.WINDOWS_PATH, measured_only=True)
-               if w["min_target_coverage"] >= 1.0 and w["max_other_coverage"] <= 0.0}
+               if w["min_target_coverage"] is not None and w["max_other_coverage"] is not None
+               and w["min_target_coverage"] >= 1.0 and w["max_other_coverage"] <= 0.0}
     with (config.RESULTS_DIR / "counterfactual_instances_cjepa.csv").open() as f:
         inst = [r for r in csv.DictReader(f) if r["status"] == "ok"]
     out_dir = OUT_DIR / "f4_candidates"
     out_dir.mkdir(parents=True, exist_ok=True)
     for r in inst:
         key = (int(r["video_id"]), int(r["event_index"]))
-        if key != F4_EXAMPLE and key not in perfect:
+        if key != F4_EXAMPLE[:2] and key not in perfect:
             continue
         ex = cf_example("cjepa", key, target_slot=int(r["target_slot"]))
         fig, ax = plt.subplots(figsize=(11, 7))

@@ -32,6 +32,7 @@ for th in main robustness; do for m in cjepa ocjepa; do
   uv run python -m ablation.counterfactual run --model $m --thresholds $th
 done; uv run python -m ablation.counterfactual summarize --thresholds $th; done
 uv run python -m ablation.poster_numbers                    # -> results/poster_numbers.csv
+uv run python -m ablation.make_figures                      # -> figures/poster/fig{1,2,4}*.{png,pdf}
 uv run python -m ablation.video_counterfactual --n 5        # vidéos pour l'oral
 ```
 Test rapide avec vérifications, sans toucher à `results/` :
@@ -49,6 +50,7 @@ uv run python -m ablation.run_ablation --model cjepa --ablation removal \
 - `counterfactual.py` : test contrefactuel ; positions = centroïdes des masques décodés par VideoSAUR.
 - `poster_numbers.py` : **tous les chiffres du poster** → `results/poster_numbers.csv`.
 - `video_counterfactual.py` : vidéos réel / prédit avec B / prédit sans B.
+- `make_figures.py` : figures du poster (schéma, résultats, contrefactuel), qui lisent leurs chiffres dans `results/`. `--f4-candidates` génère les exemples candidats pour la figure 4.
 
 L'exploration (variante « cible cachée », grille (k, h), comparaison des modèles, baseline de proximité) est conservée dans le tag git `exploration-29-11`.
 

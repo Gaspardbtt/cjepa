@@ -577,6 +577,10 @@ def numbers() -> None:
             metric="ratio_self",
         )
         macros[f"RatioSelfMasked{tag_}"] = f"{float(r['value']):.1f}"
+        for metric, mtag in (("ratio_partner", "PartnerMasked"), ("ratio_others", "OtherMasked")):
+            r = get(rows, section="ablation", thresholds="main", ablation="history", model=m,
+                    metric=metric)
+            macros[f"Ratio{mtag}{tag_}"] = f"{float(r['value']):.1f}"
         for metric, mtag in (
             ("frac_undone", "Undone"),
             ("frac_undone_ctrl", "UndoneCtrl"),

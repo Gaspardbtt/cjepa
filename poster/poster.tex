@@ -65,6 +65,10 @@
   \colorbox{posterblue!8}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\vspace{0.3em}#1\vspace{0.3em}}}}
 % Note de bas de bloc (sources, détails)
 \newcommand{\pnote}[1]{{\small\color{black!60}#1\par}}
+% Titre de bloc numéroté (ordre de lecture) : \stitle{3}{Key Results}
+\newcommand{\stitle}[2]{\colorbox{white}{\color{posterblue}\,#1\,}\hspace{0.5em}#2}
+% Cellule de tableau : valeur C-JEPA en gros, valeur OC-JEPA en gris dessous
+\newcommand{\cjoc}[2]{#1\hspace{0.35em}{\Large\color{black!45}(#2)}}
 
 \begin{document}
 \begin{frame}[t,plain]
@@ -102,14 +106,14 @@
 
     % Colonne 1 — Le papier C-JEPA
     \begin{column}{0.32\textwidth}
-      \begin{fixedblock}{Motivation}{3.8cm}
+      \begin{fixedblock}{\stitle{1}{Motivation}}{3.8cm}
         \begin{pitems}
           \item An object's future depends on the objects it \textbf{interacts} with.
           \item Object-centric world models \emph{can} ignore interactions and extrapolate each
                 object alone.
         \end{pitems}
       \end{fixedblock}
-      \begin{fixedblock}{C-JEPA Method}{18.8cm}
+      \begin{fixedblock}{\stitle{2}{C-JEPA Method}}{18.8cm}
         \posterfig[0.78\linewidth]{cjepa_masking.png}
         \pnote{\centering Object-level masking, adapted from [1].\par}
         \vspace{0.3em}
@@ -121,14 +125,14 @@
           \item \textbf{OC-JEPA}: same model, trained without masking.
         \end{pitems}
       \end{fixedblock}
-      \begin{fixedblock}{Key Results from the Paper}{4.0cm}
+      \begin{fixedblock}{\stitle{3}{Key Results from the Paper}}{4.0cm}
         \begin{pitems}
           \item CLEVRER video QA: \keynum{+20 pts} on counterfactual questions.
           \item Push-T: DINO-WM-level control with \keynum{1\,\%} of the tokens.
           \item Theory: the optimal predictor must use the \emph{influencing} objects.
         \end{pitems}
       \end{fixedblock}
-      \begin{fixedblock}{Our Question}{5.5cm}
+      \begin{fixedblock}{\stitle{4}{Our Question}}{5.5cm}
         \highlight{\Large C-JEPA \emph{should} rely on interacting objects. \textbf{Does it?}\\[0.3em]
           When B hits A, does the prediction of A depend on B --- and does the model know
           \textbf{what B does to A}?}
@@ -140,40 +144,41 @@
 
     % Colonnes 2+3 — Notre extension
     \begin{column}{0.66\textwidth}
-      \begin{fixedblock}{Setup: Find the Collision, Remove the Partner}{11.3cm}
+      \begin{fixedblock}{\stitle{5}{Setup: Find the Collision, Remove the Partner}}{11.0cm}
         \begin{minipage}[t]{0.49\linewidth}
           \vspace{0pt}\textbf{Step 1 · Match slots to real objects}\par\vspace{0.2em}
           \posterfig{fig_matching.pdf}
-          \pnote{\NCollisionsAll{} CLEVRER collisions $\rightarrow$ \textbf{\NWindows{} kept}:
-            each object owned by one slot (\% = share of the object it covers: $\geq$95\,\%,
-            and $\leq$5\,\% of any other).}
+          \pnote{\NCollisionsAll{} collisions $\rightarrow$ \textbf{\NWindows{} kept}: each
+            object $\geq$95\,\% covered by one slot, $\leq$5\,\% by the others.}
         \end{minipage}\hfill
         \begin{minipage}[t]{0.49\linewidth}
           \vspace{0pt}\textbf{Step 2 · Ablate B, measure the error on A after the collision}\par
           \vspace{0.2em}
           \posterfig{fig1_ablation.pdf}
+          \vspace{0.3em}
+          Error on A over \textbf{T+7\ldots T+19}: A leaves its straight line from step \DeviationStep.
         \end{minipage}
       \end{fixedblock}
-      \begin{fixedblock}{Result 1 · Masking Hides the Partner, Removal Reveals It}{8.5cm}
-        \begin{minipage}[t]{0.52\linewidth}
+      \begin{fixedblock}{\stitle{6}{Masking Hides the Partner, Removal Reveals It}}{8.3cm}
+        \begin{minipage}[t]{0.58\linewidth}
           \vspace{0pt}\centering
-          {\Large
-          \begin{tabular}{lcc}
+          {\LARGE
+          \begin{tabular}{l@{\hspace{1.2em}}c@{\hspace{1.2em}}c}
             \toprule
-                                               & \textbf{C-JEPA} & \textbf{OC-JEPA} \\
+                                        & \textbf{Masked history} & \textbf{Removed object} \\
             \midrule
-            \multicolumn{3}{l}{\textbf{B is the most harmful object} (chance \Chance)} \\
-            \quad masked history               & \TopOneMaskedCJ    & \TopOneMaskedOC \\
-            \quad removed object               & \keynum{\TopOneRemovedCJ} & \keynum{\TopOneRemovedOC} \\
-            \midrule
-            \multicolumn{3}{l}{\textbf{Error on A when we remove\ldots}} \\
-            \quad partner B                    & \keynum{$\times$\RatioPartnerCJ} & \keynum{$\times$\RatioPartnerOC} \\
-            \quad another object               & $\times$\RatioOtherCJ & $\times$\RatioOtherOC \\
+            B ranked most harmful       & \cjoc{\TopOneMaskedCJ}{\TopOneMaskedOC}
+                                        & \cjoc{\keynum{\TopOneRemovedCJ}}{\TopOneRemovedOC} \\[0.5em]
+            Error on A, B removed       & \cjoc{$\times$\RatioPartnerMaskedCJ}{$\times$\RatioPartnerMaskedOC}
+                                        & \cjoc{\keynum{$\times$\RatioPartnerCJ}}{$\times$\RatioPartnerOC} \\[0.5em]
+            Error on A, other removed   & \cjoc{$\times$\RatioOtherMaskedCJ}{$\times$\RatioOtherMaskedOC}
+                                        & \cjoc{$\times$\RatioOtherCJ}{$\times$\RatioOtherOC} \\
             \bottomrule
           \end{tabular}}
+          \pnote{C-JEPA {\color{black!45}(OC-JEPA in grey)}. Top-1 chance: \Chance.}
         \end{minipage}\hfill
-        \begin{minipage}[t]{0.46\linewidth}
-          \vspace{0.3em}
+        \begin{minipage}[t]{0.40\linewidth}
+          \vspace{0.2em}
           \highlight{\textbf{Masking is not removing.} C-JEPA \emph{imputes} a masked object from
             its first frame: masking an object's own past raises its error only
             \keynum{$\times$\RatioSelfMaskedCJ} (OC-JEPA: $\times$\RatioSelfMaskedOC). Its
@@ -183,26 +188,26 @@
             targets): same conclusions.}
         \end{minipage}
       \end{fixedblock}
-      \begin{fixedblock}{Result 2 · Without B, A Is Predicted to Go Straight}{9.9cm}
+      \begin{fixedblock}{\stitle{7}{Without B, A Is Predicted to Go Straight}}{9.8cm}
         \begin{minipage}[t]{0.73\linewidth}
           \vspace{0pt}\posterfig{fig4a_counterfactual_example.pdf}
         \end{minipage}\hfill
         \begin{minipage}[t]{0.25\linewidth}
-          \vspace{0.8cm}\centering
-          {\fontsize{110}{110}\selectfont\bfseries\color{accentgreen}\UndoneCJ\,\%\par}
-          \vspace{0.3em}
-          of the collision's deflection is \textbf{cancelled} when B is removed\par
-          \vspace{0.2em}
-          \pnote{C-JEPA, median over \NCounterfactual{} collisions}
-          \vspace{0.5em}
-          OC-JEPA: \textbf{\UndoneOC\,\%}\par
-          unrelated object removed: $\approx$\,0\,\%\par
+          \vspace{1.2cm}
+          \highlight{\centering
+            {\fontsize{60}{60}\selectfont\bfseries\color{accentgreen}\UndoneCJ\,\%\par}
+            \vspace{0.2em}
+            of the collision's deflection is \textbf{cancelled} when B is removed\par
+            \vspace{0.3em}
+            {\normalsize\color{black!60}C-JEPA, median over \NCounterfactual{} collisions.
+            OC-JEPA: \UndoneOC\,\%. Unrelated object removed: $\approx$\,0\,\%.\par}}
         \end{minipage}
       \end{fixedblock}
-      \begin{fixedblock}{Takeaways}{2.4cm}
+      \begin{fixedblock}{\stitle{8}{Takeaways}}{3.0cm}
         \begin{pitems}
           \item C-JEPA's prediction of A \textbf{depends on its collision partner}, in a
-                physically correct way. \textbf{Masking is not removing}: masked objects are imputed.
+                physically correct way.
+          \item \textbf{Masking is not removing}: a masked-trained model imputes hidden objects.
         \end{pitems}
         \pnote{Limits: the partner is also the nearest object; coarse decoded masks; slot
           identity checked up to T+1; OC-JEPA never saw masked inputs.}

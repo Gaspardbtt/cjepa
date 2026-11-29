@@ -13,6 +13,7 @@ One frame per model step (2 video frames), slowed down.
 Outputs: figures/videos/counterfactual_<video>_<event>.{mp4,gif}
 
 Usage: uv run python -m ablation.video_counterfactual [--n 5] [--seed 0] [--fps 2]
+       uv run python -m ablation.video_counterfactual --window 14805 0   # poster example
 """
 
 import argparse
@@ -218,13 +219,23 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=config.CF_PLOT_SEED)
     parser.add_argument("--fps", type=int, default=2)
     parser.add_argument("--device", default="cpu", choices=["cpu", "mps"])
+    parser.add_argument(
+        "--window", type=int, nargs=2, metavar=("VIDEO_ID", "EVENT_INDEX"), default=None,
+        help="render this window only (e.g. 14805 0, the poster example) instead of --n random",
+    )
     args = parser.parse_args()
 
     windows = select_windows(load_windows(config.WINDOWS_PATH, measured_only=True))
-    rng = np.random.default_rng(args.seed)
-    chosen = sorted(
-        rng.choice(len(windows), size=min(args.n, len(windows)), replace=False)
-    )
+    if args.window is not None:
+        keys = [(w["video_id"], w["event_index"]) for w in windows]
+        if tuple(args.window) not in keys:
+            raise ValueError(f"Window {args.window} is not an eligible 95/5 window")
+        chosen = [keys.index(tuple(args.window))]
+    else:
+        rng = np.random.default_rng(args.seed)
+        chosen = sorted(
+            rng.choice(len(windows), size=min(args.n, len(windows)), replace=False)
+        )
     slots_npz = np.load(config.SLOTS_SUBSET_PATH)
     decoder = mo.load_decoder(str(config.VIDEOSAUR_CKPT), device=args.device)
     predictors = {m: load_predictor(m, args.device) for m in MODELS}

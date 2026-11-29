@@ -34,6 +34,7 @@ done; uv run python -m ablation.counterfactual summarize --thresholds $th; done
 uv run python -m ablation.poster_numbers                    # -> results/poster_numbers.csv
 uv run python -m ablation.make_figures                      # -> figures/poster/fig{1,2,4}*.{png,pdf}
 uv run python -m ablation.video_counterfactual --n 5        # vidéos pour l'oral
+uv run python -m ablation.video_counterfactual --window 14805 0   # vidéo de l'exemple de la figure 4
 ```
 Test rapide avec vérifications, sans toucher à `results/` :
 ```bash

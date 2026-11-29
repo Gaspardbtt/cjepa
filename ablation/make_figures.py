@@ -632,39 +632,40 @@ def f4_candidates() -> None:
         print(f"Wrote {path}")
 
 
-# --- Export for the LaTeX project and the README ------------------------------------------
-POSTER_IMG_DIR = config.REPO_ROOT / "poster" / "img"
-POSTER_VIDEO_DIR = config.REPO_ROOT / "poster" / "videos"
+# --- Export for the LaTeX project (local) and the README (versioned) ----------------------
+POSTER_IMG_DIR = config.REPO_ROOT / "poster" / "img"  # LaTeX project, not versioned
 POSTER_FILES = ("cjepa_masking.png", "fig_matching.pdf", "fig1_ablation.pdf",
-                "fig4a_counterfactual_example.pdf", "numbers.tex",
-                # PNG copies: GitHub renders them in the README (PDFs are not inlined)
-                "fig_matching.png", "fig1_ablation.png", "fig4a_counterfactual_example.png")
+                "fig4a_counterfactual_example.pdf", "numbers.tex")
+ASSETS_DIR = config.REPO_ROOT / "assets"  # what the README shows, versioned
+ASSET_FILES = ("cjepa_masking.png", "fig_matching.png", "fig1_ablation.png",
+               "fig4a_counterfactual_example.png")
 
 
 def export() -> None:
-    """Copy what poster/poster.tex and the README need into versioned folders:
-    poster/img/ (figures, numbers.tex) and poster/videos/ (counterfactual videos: every
-    MP4, and the GIF of the fig4a example, shown inline in the README)."""
+    """poster/img/: what poster/poster.tex needs. assets/: the README figures, plus the
+    counterfactual videos in assets/videos/ (every MP4 and the GIF of the fig4a example)."""
     import shutil
 
-    POSTER_IMG_DIR.mkdir(parents=True, exist_ok=True)
-    missing = [f for f in POSTER_FILES if not (OUT_DIR / f).exists()]
-    if missing:
-        raise FileNotFoundError(f"Generate first (missing in {OUT_DIR}): {missing}")
-    for f in POSTER_FILES:
-        shutil.copy2(OUT_DIR / f, POSTER_IMG_DIR / f)
-    print(f"Copied {len(POSTER_FILES)} files to {POSTER_IMG_DIR}")
+    for out_dir, files in ((POSTER_IMG_DIR, POSTER_FILES), (ASSETS_DIR, ASSET_FILES)):
+        missing = [f for f in files if not (OUT_DIR / f).exists()]
+        if missing:
+            raise FileNotFoundError(f"Generate first (missing in {OUT_DIR}): {missing}")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for f in files:
+            shutil.copy2(OUT_DIR / f, out_dir / f)
+        print(f"Copied {len(files)} files to {out_dir}")
 
     video_dir = config.FIGURES_DIR / "videos"
     if not video_dir.exists():
         print(f"{video_dir} missing: run `python -m ablation.video_counterfactual` for videos")
         return
-    POSTER_VIDEO_DIR.mkdir(parents=True, exist_ok=True)
-    example_gif = f"counterfactual_{F4_EXAMPLE[0]}_{F4_EXAMPLE[1]}.gif"
-    videos = sorted(video_dir.glob("*.mp4")) + [v for v in [video_dir / example_gif] if v.exists()]
+    out = ASSETS_DIR / "videos"
+    out.mkdir(parents=True, exist_ok=True)
+    example_gif = video_dir / f"counterfactual_{F4_EXAMPLE[0]}_{F4_EXAMPLE[1]}.gif"
+    videos = sorted(video_dir.glob("*.mp4")) + ([example_gif] if example_gif.exists() else [])
     for v in videos:
-        shutil.copy2(v, POSTER_VIDEO_DIR / v.name)
-    print(f"Copied {len(videos)} videos to {POSTER_VIDEO_DIR}")
+        shutil.copy2(v, out / v.name)
+    print(f"Copied {len(videos)} videos to {out}")
 
 
 FIGURES = {

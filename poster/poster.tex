@@ -107,15 +107,15 @@
 
     % Colonne 1 — Le papier C-JEPA
     \begin{column}{0.32\textwidth}
-      \begin{fixedblock}{\stitle{1}{Motivation}}{3.8cm}
+      \begin{fixedblock}{\stitle{1}{Motivation}}{3.3cm}
         \begin{pitems}
           \item An object's future depends on the objects it \textbf{interacts} with.
           \item Object-centric world models \emph{can} ignore interactions and extrapolate each
                 object alone.
         \end{pitems}
       \end{fixedblock}
-      \begin{fixedblock}{\stitle{2}{C-JEPA Method}}{18.8cm}
-        \posterfig[0.78\linewidth]{cjepa_masking.png}
+      \begin{fixedblock}{\stitle{2}{C-JEPA Method}}{19.4cm}
+        \posterfig[0.82\linewidth]{cjepa_masking.png}
         \pnote{\centering Object-level masking, adapted from [1].\par}
         \vspace{0.3em}
         \begin{pitems}
@@ -126,14 +126,14 @@
           \item \textbf{OC-JEPA}: same model, trained without masking.
         \end{pitems}
       \end{fixedblock}
-      \begin{fixedblock}{\stitle{3}{Key Results from the Paper}}{4.0cm}
+      \begin{fixedblock}{\stitle{3}{Key Results from the Paper}}{3.5cm}
         \begin{pitems}
           \item CLEVRER video QA: \keynum{+20 pts} on counterfactual questions.
           \item Push-T: DINO-WM-level control with \keynum{1\,\%} of the tokens.
           \item Theory: the optimal predictor must use the \emph{influencing} objects.
         \end{pitems}
       \end{fixedblock}
-      \begin{fixedblock}{\stitle{4}{Our Question}}{5.5cm}
+      \begin{fixedblock}{\stitle{4}{Our Question}}{5.9cm}
         \highlight{\Large C-JEPA \emph{should} rely on interacting objects. \textbf{Does it?}\\[0.3em]
           When B hits A, does the prediction of A depend on B --- and does the model know
           \textbf{what B does to A}?}
@@ -145,7 +145,7 @@
 
     % Colonnes 2+3 — Notre extension
     \begin{column}{0.66\textwidth}
-      \begin{fixedblock}{\stitle{5}{Setup: Find the Collision, Remove the Partner}}{12.5cm}
+      \begin{fixedblock}{\stitle{5}{Setup: Find the Collision, Remove the Partner}}{13.0cm}
         \begin{minipage}[t]{0.49\linewidth}
           \vspace{0pt}\textbf{Step 1 · Match slots to real objects}\par\vspace{0.2em}
           \posterfig{fig_matching.pdf}
@@ -206,7 +206,7 @@
             OC-JEPA: \UndoneOC\,\%. Unrelated object removed: $\approx$\,0\,\%.\par}}
         \end{minipage}
       \end{fixedblock}
-      \begin{fixedblock}{\stitle{8}{Takeaways}}{3.9cm}
+      \begin{fixedblock}{\stitle{8}{Takeaways}}{3.4cm}
         {\Large
         \begin{pitems}
           \item C-JEPA's prediction of A \textbf{depends on its collision partner}, in a

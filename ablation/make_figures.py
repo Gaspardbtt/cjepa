@@ -124,130 +124,82 @@ def value_ci(r: dict[str, Any]) -> tuple[float, float, float]:
 ROWS = (("A", A_COLOR), ("B", B_COLOR), ("C", C_COLOR))
 
 
-def draw_grid(ax: plt.Axes, kind: str, title: str) -> None:
+GRID_GAP = 0.8  # horizontal gap between past and future columns (the collision cut)
+
+
+def grid_x(t: int) -> float:
+    """x centre of the column of step t (future columns shifted right by GRID_GAP)."""
+    return t + 0.5 + (GRID_GAP if t >= config.HISTORY_FRAMES else 0.0)
+
+
+def draw_grid(ax: plt.Axes, kind: str, title: str, y0: float) -> None:
+    """One ablation (rows A, B, C) drawn with its bottom at y0, title above-left."""
     T, Th = config.TOTAL_FRAMES, config.HISTORY_FRAMES
     k0, h0 = config.EVAL_WINDOW
     ev0, ev1 = Th + k0, Th + k0 + h0  # evaluated columns [ev0, ev1)
     n, r_c = len(ROWS), 0.42
-    ax.add_patch(
-        Rectangle(
-            (ev0 - 0.02, -0.1),
-            ev1 - ev0 + 0.04,
-            n + 0.2,
-            facecolor=EVAL_BAND,
-            edgecolor="none",
-            zorder=0,
-        )
-    )
+    x_end = grid_x(T - 1) + 0.5
+    ax.add_patch(Rectangle((grid_x(ev0) - 0.5, y0 - 0.08), grid_x(ev1 - 1) - grid_x(ev0) + 1,
+                           n + 0.16, facecolor=EVAL_BAND, edgecolor="none", zorder=0))
     for r, (letter, color) in enumerate(ROWS):
-        y = n - 1 - r + 0.5
+        y = y0 + n - 1 - r + 0.5
         removed = letter == "B" and kind == "removal"
         for t in range(T):
-            x = t + 0.5
             if removed:
                 continue
             observed = t < Th and not (letter == "B" and kind == "history" and t >= 1)
             fill, edge = (OBS_FILL, OBS_EDGE) if observed else (MASK_FILL, MASK_EDGE)
-            ax.add_patch(
-                Circle((x, y), r_c, facecolor=fill, edgecolor=edge, lw=1.6, zorder=2)
-            )
-        ax.add_patch(Circle((-0.75, y), 0.42, color=color, zorder=2))
-        ax.text(
-            -0.75,
-            y,
-            letter,
-            ha="center",
-            va="center",
-            color="white",
-            fontsize=19,
-            weight="bold",
-            zorder=3,
-        )
-    yB = n - 2 + 0.5
+            ax.add_patch(Circle((grid_x(t), y), r_c, facecolor=fill, edgecolor=edge, lw=1.6,
+                                zorder=2))
+        ax.add_patch(Circle((-0.75, y), 0.44, color=color, zorder=2))
+        ax.text(-0.75, y, letter, ha="center", va="center_baseline", color="white",
+                fontsize=18, weight="bold", zorder=3)
+    yB = y0 + n - 2 + 0.5
     if kind == "history":
-        ax.add_patch(
-            Rectangle(
-                (0.08, yB - 0.42),
-                0.84,
-                0.84,
-                fill=False,
-                edgecolor=INK,
-                lw=2.2,
-                ls=(0, (3, 2)),
-                zorder=3,
-            )
-        )
+        ax.add_patch(Rectangle((grid_x(0) - 0.47, yB - 0.47), 0.94, 0.94, fill=False,
+                               edgecolor=INK, lw=2.2, ls=(0, (3, 2)), zorder=3))
     if kind == "removal":
-        ax.plot([0.15, T - 0.15], [yB, yB], color=COLLISION, lw=3, zorder=4)
-        ax.text(
-            T / 2,
-            yB,
-            " B removed ",
-            ha="center",
-            va="center",
-            fontsize=18,
-            color=COLLISION,
-            zorder=5,
-            bbox={"facecolor": SURFACE, "edgecolor": "none", "pad": 0.5},
-        )
-    ax.add_patch(
-        Rectangle(
-            (ev0 + 0.04, n - 1 + 0.06),
-            ev1 - ev0 - 0.08,
-            0.88,
-            fill=False,
-            edgecolor=INK,
-            lw=2.6,
-            zorder=3,
-        )
-    )
-    ax.plot([Th, Th], [-0.15, n + 0.15], color=COLLISION, lw=2.2, ls="--", zorder=1)
-    ax.text(
-        Th / 2, n + 0.35, "past", ha="center", va="bottom", fontsize=18, color=INK_2
-    )
-    ax.text(
-        (Th + T) / 2,
-        n + 0.35,
-        "future",
-        ha="center",
-        va="bottom",
-        fontsize=18,
-        color=INK_2,
-    )
-    ax.text(
-        T / 2 - 0.6,
-        n + 1.25,
-        title,
-        ha="center",
-        va="bottom",
-        fontsize=22,
-        weight="bold",
-        color=INK,
-    )
-    ax.set_xlim(-1.5, T + 0.1)
-    ax.set_ylim(-0.25, n + 2.25)
-    ax.set_aspect("equal")
-    ax.axis("off")
+        ax.plot([grid_x(0) - 0.4, x_end - 0.1], [yB, yB], color=COLLISION, lw=3, zorder=4)
+        ax.text((grid_x(0) + x_end) / 2, yB, "B removed", ha="center", va="center_baseline",
+                fontsize=17, color=COLLISION, zorder=5,
+                bbox={"facecolor": SURFACE, "edgecolor": "none", "boxstyle": "round,pad=0.2"})
+    ax.add_patch(Rectangle((grid_x(ev0) - 0.47, y0 + n - 1 + 0.03),
+                           grid_x(ev1 - 1) - grid_x(ev0) + 0.94, 0.94, fill=False,
+                           edgecolor=INK, lw=2.6, zorder=3))
+    ax.text(-1.25, y0 + n + 0.15, title, ha="left", va="bottom", fontsize=19, weight="bold",
+            color=INK)
 
 
 def fig1() -> None:
-    """Two ablations side by side (the reference is the full scene)."""
-    fig = plt.figure(figsize=(25.2 * CM, 8.6 * CM))
-    axes = [fig.add_axes([0.0 + i * 0.5, 0.27, 0.49, 0.73]) for i in range(2)]
-    for ax, (kind, title) in zip(axes, [("history", "Masked history"),
-                                        ("removal", "Removed object")], strict=True):
-        draw_grid(ax, kind, title)
+    """The two ablations stacked (full width each); the reference is the full scene."""
+    T, Th, n = config.TOTAL_FRAMES, config.HISTORY_FRAMES, len(ROWS)
+    fig = plt.figure(figsize=(25.2 * CM, 10.4 * CM))
+    ax = fig.add_axes([0.0, 0.1, 1.0, 0.9])
+    gap_y = 1.1  # vertical space for the lower title
+    y_low, y_up = 0.0, n + gap_y
+    draw_grid(ax, "removal", "Removed object", y_low)
+    draw_grid(ax, "history", "Masked history", y_up)
+    x_cut, x_end = Th + GRID_GAP / 2, grid_x(T - 1) + 0.5
+    top = y_up + n
+    ax.plot([x_cut, x_cut], [-0.2, top + 0.2], color=COLLISION, lw=3.5, zorder=1)
+    ax.text(x_cut, top + 0.95, "collision", ha="center", va="bottom", fontsize=17,
+            color=COLLISION, weight="bold")
+    ax.text(Th / 2, top + 0.95, "past", ha="center", va="bottom", fontsize=17, color=INK_2)
+    ax.text((grid_x(Th) + x_end) / 2, top + 0.95, "future", ha="center", va="bottom",
+            fontsize=17, color=INK_2)
+    ax.set_xlim(-1.3, x_end + 0.1)
+    ax.set_ylim(-0.25, top + 1.7)
+    ax.set_aspect("equal")
+    ax.axis("off")
     handles = [
-        Line2D([], [], ls="none", marker="o", ms=15, mfc=OBS_FILL, mec=OBS_EDGE, mew=1.6),
-        Line2D([], [], ls="none", marker="o", ms=15, mfc=MASK_FILL, mec=MASK_EDGE, mew=1.6),
+        Line2D([], [], ls="none", marker="o", ms=14, mfc=OBS_FILL, mec=OBS_EDGE, mew=1.6),
+        Line2D([], [], ls="none", marker="o", ms=14, mfc=MASK_FILL, mec=MASK_EDGE, mew=1.6),
         Rectangle((0, 0), 1, 1, fill=False, edgecolor=INK, lw=2.0, ls=(0, (3, 2))),
-        Rectangle((0, 0), 1, 1, facecolor=EVAL_BAND, edgecolor="none"),
-        Line2D([], [], color=COLLISION, lw=2.2, ls="--"),
+        Rectangle((0, 0), 1, 1, facecolor=EVAL_BAND, edgecolor=INK, lw=2.0),
     ]
-    names = ["observed", "masked / predicted", "anchor (1st frame)", "error on A: T+7…T+19",
-             "collision"]
-    fig.legend(handles, names, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.01),
-               fontsize=17, handlelength=1.4, columnspacing=1.4, handletextpad=0.5)
+    names = ["observed", "masked / predicted", "anchor", "error on A"]
+    fig.legend(handles, names, loc="lower center", ncol=4, bbox_to_anchor=(0.5, -0.02),
+               fontsize=16, handlelength=1.3, columnspacing=1.8, handletextpad=0.5)
     save(fig, "fig1_ablation")
 
 
@@ -317,11 +269,13 @@ def fig_matching() -> None:
         ax.contour(m.astype(float), levels=[0.5], colors=[obj_color[o]], linewidths=3)
         cy, cx = np.argwhere(m).mean(0)
         cov = metrics[o]
-        # A's label above the object, B's below: they never overlap
-        dy, va = (-32, "bottom") if name == "A" else (32, "top")
-        ax.text(cx, cy + dy, f"{name}: {100 * cov['min_target_coverage']:.0f} %",
-                ha="center", va=va, fontsize=19, weight="bold", color=obj_color[o],
-                bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1.5})
+        # A's label to the left of its ball, B's to the right: they never overlap
+        radius = np.sqrt(m.sum() / np.pi)
+        dx, ha = (-(radius + 6), "right") if name == "A" else (radius + 6, "left")
+        ax.text(cx + dx, cy, f"{name}: {100 * cov['min_target_coverage']:.0f}%",
+                ha=ha, va="center_baseline", fontsize=17, weight="bold", color=obj_color[o],
+                bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.9,
+                      "boxstyle": "round,pad=0.3"})
     ax.set_title("slot ↔ real object", loc="left", fontsize=20)
     for ax in axes:
         ax.set_axis_off()
@@ -457,8 +411,9 @@ def draw_example_panels(
         """Letter placed on the side opposite to `away` (e.g. the velocity arrow)."""
         d = -away / (np.linalg.norm(away) + 1e-6) * 42
         ax.text(*(xy + d), name, color=color, fontsize=24, weight="bold", ha="center",
-                va="center", zorder=7,
-                bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1.5})
+                va="center_baseline", zorder=7,
+                bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85,
+                      "boxstyle": "round,pad=0.25"})
 
     ax = axes[0]  # 1. before the collision
     ax.imshow(imgs[f_last])

@@ -1,16 +1,18 @@
-"""Poster figures (English, landscape). Every number is read from results/ files.
+"""Poster figures (A1 landscape, English), generated at their printed size.
 
-  fig1   method: pipeline strip + token grid (objects x steps) for reference / history
-         masked / object removed, and the degradation D
-  fig2   results: (a) partner ranked first (top-1) vs chance, both ablations;
-         (b) error multiplier of the target when the partner / another object / the target
-         itself is removed; box: imputation under history masking  (95/5 filled, 90/10 hollow)
-  fig4a  counterfactual example in 3 images: before the collision, what happened,
-         C-JEPA's prediction with and without B (video 14805)
-  fig4b  share of the collision deflection cancelled, partner removed vs control (95/5)
+Block widths of the LaTeX template: column 1 = 25.0 cm, extension (columns 2+3) = 51.5 cm.
+Every number is read from results/ files.
 
-Outputs: figures/poster/<name>.{png,pdf}
-Usage: uv run python -m ablation.make_figures [--only fig1 fig2 fig4a fig4b]
+  fig1   ablation schematic, in the visual language of the C-JEPA paper (circles = slots):
+         reference / 1 history masked / 2 object removed            51.5 x 8.4 cm
+  fig2   (a) partner ranked first (top-1) vs chance, both ablations; (b) error multiplier of
+         A when the partner / another object / A itself is removed     33 x 10.5 cm
+  fig4a  counterfactual example in 3 images (video 14805)            36.5 x 9.6 cm
+  fig4b  share of the collision deflection cancelled, partner vs control  14.5 x 9.6 cm
+  numbers.tex  LaTeX macros with every number quoted in the poster text
+
+Outputs: figures/poster/<name>.{pdf,png} and figures/poster/numbers.tex
+Usage: uv run python -m ablation.make_figures [--only fig1 fig2 fig4a fig4b numbers]
        uv run python -m ablation.make_figures --f4-candidates   # example candidates for fig4a
 """
 
@@ -25,52 +27,63 @@ matplotlib.use("Agg")
 import av
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.patches import Circle, FancyArrowPatch, FancyBboxPatch, Rectangle
+from matplotlib.lines import Line2D
+from matplotlib.patches import Circle, FancyArrowPatch, Rectangle
 
 from ablation import config
 
 OUT_DIR = config.FIGURES_DIR / "poster"
+CM = 1 / 2.54
 
 # Palette (dataviz reference, validated with validate_palette.js, light mode).
 INK, INK_2, MUTED, GRID = "#1a1a19", "#4a4a47", "#8a8a85", "#e6e5e0"
-SURFACE = "#fcfcfb"
+SURFACE = "#ffffff"  # matches the poster block body (black!3 is close to white)
 MODEL_COLOR = {"cjepa": "#2a78d6", "ocjepa": "#eb6834"}
 MODEL_LABEL = {"cjepa": "C-JEPA", "ocjepa": "OC-JEPA"}
 WITH_B, WITHOUT_B = "#6250d6", "#008300"  # predictions of A with / without B (fig4)
 A_COLOR, B_COLOR, C_COLOR = INK, "#d55181", MUTED  # object identities (fig1, fig4a)
-COLLISION, EVAL_TINT = "#c4314b", "#efe3bd"
+COLLISION = "#c4314b"
+# Slot circles, same code as the C-JEPA paper figure (observable = blue, masked = cream)
+OBS_FILL, OBS_EDGE = "#cfe2f7", "#4f8fd6"
+MASK_FILL, MASK_EDGE = "#fbf3d6", "#a8975a"
+EVAL_BAND = "#f3e9c6"
 
 # (video_id, event_index, target slot): perfectly matched window (coverage 100% / 0%),
 # chosen for clarity among the --f4-candidates
 F4_EXAMPLE = (14805, 0, 4)
-PIPELINE_THUMB = (14805, 23)  # (video_id, frame) shown in the fig1 pipeline strip
 
 plt.rcParams.update(
     {
         "font.family": "DejaVu Sans",
-        "font.size": 13,
-        "axes.titlesize": 15,
-        "axes.labelsize": 13,
+        "font.size": 20,
+        "axes.titlesize": 22,
+        "axes.labelsize": 20,
+        "xtick.labelsize": 19,
+        "ytick.labelsize": 19,
+        "legend.fontsize": 19,
         "axes.edgecolor": MUTED,
         "axes.labelcolor": INK_2,
         "xtick.color": INK_2,
         "ytick.color": INK_2,
+        "axes.linewidth": 1.4,
         "axes.spines.top": False,
         "axes.spines.right": False,
         "figure.facecolor": SURFACE,
         "axes.facecolor": SURFACE,
         "savefig.facecolor": SURFACE,
         "legend.frameon": False,
+        "pdf.fonttype": 42,
     }
 )
 
 
 def save(fig: plt.Figure, name: str) -> None:
+    """Save at the exact figure size (no tight bbox: the size is the printed size)."""
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for ext in ("png", "pdf"):
-        fig.savefig(OUT_DIR / f"{name}.{ext}", dpi=300, bbox_inches="tight")
+    for ext in ("pdf", "png"):
+        fig.savefig(OUT_DIR / f"{name}.{ext}", dpi=200)
     plt.close(fig)
-    print(f"Wrote {OUT_DIR / name}.png/.pdf")
+    print(f"Wrote {OUT_DIR / name}.pdf/.png")
 
 
 def read_frames(video_id: int, frames: list[int]) -> dict[int, np.ndarray]:
@@ -86,269 +99,6 @@ def read_frames(video_id: int, frames: list[int]) -> dict[int, np.ndarray]:
     return out
 
 
-# --- Figure 1: method -------------------------------------------------------------------
-OBS, MASK, QUERY, GONE = "observed", "mask", "query", "removed"
-CELL_STYLE = {
-    OBS: {"facecolor": "#5f6f86", "edgecolor": SURFACE},
-    MASK: {"facecolor": "#d9d8d3", "edgecolor": SURFACE, "hatch": "////"},
-    QUERY: {"facecolor": SURFACE, "edgecolor": "#b4b3ad"},
-    GONE: {"facecolor": SURFACE, "edgecolor": SURFACE},
-}
-ROWS = (
-    ("A", "target", A_COLOR),
-    ("B", "partner", B_COLOR),
-    ("C", "other object", C_COLOR),
-)
-
-
-def draw_grid(ax: plt.Axes, kind: str, title: str, subtitle: str) -> None:
-    T, Th = config.TOTAL_FRAMES, config.HISTORY_FRAMES
-    k0, h0 = config.EVAL_WINDOW
-    ev0, ev1 = Th + k0, Th + k0 + h0  # evaluated columns [ev0, ev1)
-    n, gap = len(ROWS), 0.14
-    yB = n - 2  # row of B (rows drawn top to bottom: A, B, C)
-    ax.add_patch(
-        Rectangle(
-            (-0.15, yB - 0.08),
-            T + 0.3,
-            1.16,
-            facecolor=B_COLOR,
-            alpha=0.2,
-            edgecolor="none",
-            zorder=0,
-        )
-    )
-    for r, (letter, role, color) in enumerate(ROWS):
-        y = n - 1 - r
-        for t in range(T):
-            state = OBS if t < Th else QUERY
-            if letter == "B" and kind == "history" and 1 <= t < Th:
-                state = MASK
-            if letter == "B" and kind == "removal":
-                state = GONE
-            style = dict(CELL_STYLE[state])
-            if state == QUERY and ev0 <= t < ev1:
-                style["facecolor"] = EVAL_TINT
-            ax.add_patch(
-                Rectangle(
-                    (t + gap / 2, y + gap / 2),
-                    1 - gap,
-                    1 - gap,
-                    linewidth=1.2,
-                    zorder=2,
-                    **style,
-                )
-            )
-        ax.add_patch(Circle((-1.0, y + 0.5), 0.36, color=color, zorder=2))
-        ax.text(
-            -1.0,
-            y + 0.5,
-            letter,
-            ha="center",
-            va="center",
-            color=SURFACE,
-            fontsize=13,
-            weight="bold",
-            zorder=3,
-        )
-        ax.text(
-            -1.55, y + 0.5, role, ha="right", va="center", fontsize=12.5, color=INK_2
-        )
-    if kind == "history":
-        ax.add_patch(
-            Rectangle(
-                (gap / 2 - 0.07, yB + gap / 2 - 0.07),
-                1 - gap + 0.14,
-                1 - gap + 0.14,
-                fill=False,
-                edgecolor=INK,
-                lw=2.2,
-                zorder=3,
-            )
-        )
-        ax.annotate(
-            "first frame kept",
-            xy=(0.5, yB + 0.05),
-            xytext=(0.5, -1.25),
-            ha="center",
-            fontsize=12,
-            color=INK,
-            arrowprops={"arrowstyle": "-|>", "color": INK, "lw": 1.3},
-        )
-    if kind == "removal":
-        ax.plot([0.1, T - 0.1], [yB + 0.5, yB + 0.5], color=COLLISION, lw=2.5, zorder=4)
-        ax.text(
-            T / 2,
-            yB + 0.5,
-            "B invisible to every token",
-            ha="center",
-            va="center",
-            fontsize=12,
-            color=COLLISION,
-            zorder=5,
-            bbox={"facecolor": SURFACE, "edgecolor": "none", "pad": 1.5},
-        )
-    ax.add_patch(
-        Rectangle(
-            (ev0 + gap / 2 - 0.07, n - 1 + gap / 2 - 0.07),
-            (ev1 - ev0) - gap + 0.14,
-            1 - gap + 0.14,
-            fill=False,
-            edgecolor=INK,
-            lw=2.4,
-            zorder=3,
-        )
-    )
-    ax.text(
-        (ev0 + ev1) / 2,
-        n + 0.12,
-        "error on A",
-        ha="center",
-        va="bottom",
-        fontsize=12,
-        color=INK,
-        weight="bold",
-    )
-    ax.plot([Th, Th], [-0.3, n + 0.05], color=COLLISION, lw=2, ls="--", zorder=1)
-    ax.text(Th, -0.6, "collision", ha="center", va="top", fontsize=12, color=COLLISION)
-    for x0, x1, txt in ((0, Th, "observed past"), (Th, T, "predicted future")):
-        ax.plot([x0 + 0.1, x1 - 0.1], [n + 1.0] * 2, color=MUTED, lw=1.2)
-        ax.text(
-            (x0 + x1) / 2,
-            n + 1.12,
-            txt,
-            ha="center",
-            va="bottom",
-            fontsize=12,
-            color=INK_2,
-        )
-    ax.text(
-        T / 2 - 2,
-        n + 3.35,
-        title,
-        ha="center",
-        va="bottom",
-        fontsize=16,
-        weight="bold",
-        color=INK,
-    )
-    ax.text(
-        T / 2 - 2,
-        n + 2.45,
-        subtitle,
-        ha="center",
-        va="bottom",
-        fontsize=12.5,
-        color=INK_2,
-        style="italic",
-    )
-    ax.set_xlim(-5.6, T + 0.3)
-    ax.set_ylim(-1.7, n + 4.3)
-    ax.set_aspect("equal")
-    ax.axis("off")
-
-
-def draw_pipeline(ax: plt.Axes, frame: np.ndarray) -> None:
-    ax.set_xlim(0, 100)
-    ax.set_ylim(0, 10)
-    ax.axis("off")
-    img_ax = ax.inset_axes([0.0, 0.02, 0.14, 0.96])
-    img_ax.imshow(frame)
-    img_ax.axis("off")
-    ax.text(7, -0.6, "CLEVRER video", ha="center", va="top", fontsize=12, color=INK_2)
-    boxes = [
-        (19, "VideoSAUR encoder", "frozen", MUTED),
-        (40, "7 object slots", "per frame", "#5f6f86"),
-        (61, "C-JEPA predictor", "frozen transformer", MODEL_COLOR["cjepa"]),
-        (82, "predicted slots", "T+1 … T+19", "#5f6f86"),
-    ]
-    for x, title, sub, color in boxes:
-        ax.add_patch(
-            FancyBboxPatch(
-                (x, 2.2),
-                14.5,
-                5.6,
-                boxstyle="round,pad=0.25,rounding_size=1",
-                facecolor=SURFACE,
-                edgecolor=color,
-                lw=2.2,
-            )
-        )
-        ax.text(
-            x + 7.25,
-            5.7,
-            title,
-            ha="center",
-            va="center",
-            fontsize=13.5,
-            weight="bold",
-            color=INK,
-        )
-        ax.text(x + 7.25, 3.8, sub, ha="center", va="center", fontsize=12, color=INK_2)
-    for x0, x1 in ((14.6, 18.6), (34.3, 39.6), (55.3, 60.6), (76.3, 81.6)):
-        ax.add_patch(
-            FancyArrowPatch(
-                (x0, 5), (x1, 5), arrowstyle="-|>", mutation_scale=22, color=INK_2, lw=2
-            )
-        )
-    ax.text(
-        68.25,
-        9.4,
-        "input: 6 observed steps · output: 10 future steps (1 step = 2 frames)",
-        ha="center",
-        va="center",
-        fontsize=11.5,
-        color=INK_2,
-    )
-
-
-def fig1() -> None:
-    frame = read_frames(*PIPELINE_THUMB[:1], [PIPELINE_THUMB[1]])[PIPELINE_THUMB[1]]
-    fig = plt.figure(figsize=(22, 6.4))
-    gs = fig.add_gridspec(2, 3, height_ratios=[1.0, 1.75], hspace=0.05, wspace=0.04)
-    draw_pipeline(fig.add_subplot(gs[0, :]), frame)
-    panels = [
-        ("reference", "Reference", "full scene"),
-        ("history", "1 · History masked", "B's past replaced by mask tokens"),
-        ("removal", "2 · Object removed", "B taken out of the scene"),
-    ]
-    for i, (kind, title, sub) in enumerate(panels):
-        draw_grid(fig.add_subplot(gs[1, i]), kind, title, sub)
-    handles = [
-        Rectangle((0, 0), 1, 1, **CELL_STYLE[OBS]),
-        Rectangle((0, 0), 1, 1, **CELL_STYLE[MASK]),
-        Rectangle((0, 0), 1, 1, **CELL_STYLE[QUERY]),
-        Rectangle((0, 0), 1, 1, facecolor=EVAL_TINT, edgecolor="#b4b3ad"),
-    ]
-    names = [
-        "observed slot",
-        "mask token",
-        "slot to predict",
-        "evaluated steps T+7 … T+19 (after the collision)",
-    ]
-    fig.legend(
-        handles,
-        names,
-        loc="lower center",
-        ncol=4,
-        fontsize=13,
-        bbox_to_anchor=(0.5, -0.03),
-        handlelength=1.4,
-        handleheight=1.2,
-    )
-    fig.text(
-        0.5,
-        -0.09,
-        "Degradation   D(B → A)  =  error on A with B ablated  −  error on A in the "
-        "reference.   Is the partner B the object whose ablation hurts A the most?",
-        ha="center",
-        fontsize=14,
-        color=INK,
-    )
-    save(fig, "fig1_method")
-
-
-# --- Figure 2: results ------------------------------------------------------------------
 def read_numbers() -> list[dict[str, Any]]:
     path = config.RESULTS_DIR / "poster_numbers.csv"
     if not path.exists():
@@ -370,18 +120,176 @@ def value_ci(r: dict[str, Any]) -> tuple[float, float, float]:
     return float(r["value"]), float(r["ci_lo"]), float(r["ci_hi"])
 
 
+# --- Figure 1: ablation schematic ----------------------------------------------------------
+ROWS = (("A", A_COLOR), ("B", B_COLOR), ("C", C_COLOR))
+
+
+def draw_grid(ax: plt.Axes, kind: str, title: str) -> None:
+    T, Th = config.TOTAL_FRAMES, config.HISTORY_FRAMES
+    k0, h0 = config.EVAL_WINDOW
+    ev0, ev1 = Th + k0, Th + k0 + h0  # evaluated columns [ev0, ev1)
+    n, r_c = len(ROWS), 0.36
+    ax.add_patch(
+        Rectangle(
+            (ev0 - 0.02, -0.1),
+            ev1 - ev0 + 0.04,
+            n + 0.2,
+            facecolor=EVAL_BAND,
+            edgecolor="none",
+            zorder=0,
+        )
+    )
+    for r, (letter, color) in enumerate(ROWS):
+        y = n - 1 - r + 0.5
+        removed = letter == "B" and kind == "removal"
+        for t in range(T):
+            x = t + 0.5
+            if removed:
+                continue
+            observed = t < Th and not (letter == "B" and kind == "history" and t >= 1)
+            fill, edge = (OBS_FILL, OBS_EDGE) if observed else (MASK_FILL, MASK_EDGE)
+            ax.add_patch(
+                Circle((x, y), r_c, facecolor=fill, edgecolor=edge, lw=1.6, zorder=2)
+            )
+        ax.add_patch(Circle((-0.75, y), 0.42, color=color, zorder=2))
+        ax.text(
+            -0.75,
+            y,
+            letter,
+            ha="center",
+            va="center",
+            color="white",
+            fontsize=19,
+            weight="bold",
+            zorder=3,
+        )
+    yB = n - 2 + 0.5
+    if kind == "history":
+        ax.add_patch(
+            Rectangle(
+                (0.08, yB - 0.42),
+                0.84,
+                0.84,
+                fill=False,
+                edgecolor=INK,
+                lw=2.2,
+                ls=(0, (3, 2)),
+                zorder=3,
+            )
+        )
+    if kind == "removal":
+        ax.plot([0.15, T - 0.15], [yB, yB], color=COLLISION, lw=3, zorder=4)
+        ax.text(
+            T / 2,
+            yB,
+            " B removed ",
+            ha="center",
+            va="center",
+            fontsize=18,
+            color=COLLISION,
+            zorder=5,
+            bbox={"facecolor": SURFACE, "edgecolor": "none", "pad": 0.5},
+        )
+    ax.add_patch(
+        Rectangle(
+            (ev0 + 0.04, n - 1 + 0.06),
+            ev1 - ev0 - 0.08,
+            0.88,
+            fill=False,
+            edgecolor=INK,
+            lw=2.6,
+            zorder=3,
+        )
+    )
+    ax.plot([Th, Th], [-0.15, n + 0.15], color=COLLISION, lw=2.2, ls="--", zorder=1)
+    ax.text(
+        Th / 2, n + 0.35, "past", ha="center", va="bottom", fontsize=18, color=INK_2
+    )
+    ax.text(
+        (Th + T) / 2,
+        n + 0.35,
+        "future",
+        ha="center",
+        va="bottom",
+        fontsize=18,
+        color=INK_2,
+    )
+    ax.text(
+        T / 2 - 0.6,
+        n + 1.25,
+        title,
+        ha="center",
+        va="bottom",
+        fontsize=22,
+        weight="bold",
+        color=INK,
+    )
+    ax.set_xlim(-1.35, T + 0.1)
+    ax.set_ylim(-0.25, n + 2.25)
+    ax.set_aspect("equal")
+    ax.axis("off")
+
+
+def fig1() -> None:
+    fig = plt.figure(figsize=(51.5 * CM, 8.4 * CM))
+    axes = [fig.add_axes([0.005 + i * 0.333, 0.17, 0.322, 0.83]) for i in range(3)]
+    for ax, (kind, title) in zip(
+        axes,
+        [
+            ("reference", "Reference"),
+            ("history", "1 · History masked"),
+            ("removal", "2 · Object removed"),
+        ],
+        strict=True,
+    ):
+        draw_grid(ax, kind, title)
+    handles = [
+        Line2D(
+            [], [], ls="none", marker="o", ms=17, mfc=OBS_FILL, mec=OBS_EDGE, mew=1.6
+        ),
+        Line2D(
+            [], [], ls="none", marker="o", ms=17, mfc=MASK_FILL, mec=MASK_EDGE, mew=1.6
+        ),
+        Line2D(
+            [], [], ls="none", marker="s", ms=19, mfc="none", mec=INK, mew=1.8
+        ),
+        Rectangle((0, 0), 1, 1, facecolor=EVAL_BAND, edgecolor="none"),
+        Line2D([], [], color=COLLISION, lw=2.2, ls="--"),
+    ]
+    names = [
+        "observed slot",
+        "masked / to predict",
+        "first frame (anchor)",
+        "evaluated: T+7 … T+19",
+        "collision",
+    ]
+    handles[2] = Rectangle(
+        (0, 0), 1, 1, fill=False, edgecolor=INK, lw=2.0, ls=(0, (3, 2))
+    )
+    fig.legend(
+        handles,
+        names,
+        loc="lower center",
+        ncol=5,
+        bbox_to_anchor=(0.5, 0.0),
+        fontsize=19,
+        handlelength=1.6,
+        columnspacing=2.2,
+    )
+    save(fig, "fig1_ablation")
+
+
+# --- Figure 2: results ----------------------------------------------------------------------
 def fig2() -> None:
     rows = read_numbers()
     models = ("cjepa", "ocjepa")
-    fig = plt.figure(figsize=(21, 6.6))
-    gs = fig.add_gridspec(1, 3, width_ratios=[1, 1.15, 0.72], wspace=0.3)
-    w = 0.34
+    fig, axes = plt.subplots(
+        1, 2, figsize=(33 * CM, 10.5 * CM), gridspec_kw={"width_ratios": [1, 1.15]}
+    )
+    fig.subplots_adjust(left=0.085, right=0.995, top=0.78, bottom=0.17, wspace=0.28)
+    w = 0.36
 
-    ax = fig.add_subplot(gs[0])
-    ab_label = {
-        "history": "1 · History masked\n(first frame kept)",
-        "removal": "2 · Object removed",
-    }
+    ax = axes[0]
     for i, ab in enumerate(("history", "removal")):
         for j, m in enumerate(models):
             x = i + (j - 0.5) * w
@@ -404,16 +312,17 @@ def fig2() -> None:
                 label=MODEL_LABEL[m] if i == 0 else None,
             )
             ax.errorbar(
-                x, v, yerr=[[v - lo], [hi - v]], color=INK, capsize=4, lw=1.5, zorder=3
+                x, v, yerr=[[v - lo], [hi - v]], color=INK, capsize=5, lw=2, zorder=3
             )
             ax.text(
                 x,
-                hi + 0.02,
+                hi + 0.025,
                 f"{v:.2f}",
                 ha="center",
                 va="bottom",
-                fontsize=13,
+                fontsize=20,
                 color=INK,
+                weight="bold",
             )
             rb = float(
                 get(
@@ -425,7 +334,7 @@ def fig2() -> None:
                     metric="top1",
                 )["value"]
             )
-            ax.plot(x + w * 0.32, rb, "o", mfc=SURFACE, mec=INK, ms=7, zorder=4)
+            ax.plot(x + w * 0.3, rb, "o", mfc=SURFACE, mec=INK, mew=1.8, ms=9, zorder=4)
     chance = float(
         get(
             rows,
@@ -436,30 +345,20 @@ def fig2() -> None:
             metric="chance",
         )["value"]
     )
-    ax.axhline(chance, color=INK_2, ls="--", lw=1.5, zorder=1)
-    ax.text(
-        0.5,
-        chance + 0.015,
-        f"chance {chance:.2f}",
-        ha="center",
-        va="bottom",
-        fontsize=12,
-        color=INK_2,
-    )
-    ax.set_xticks([0, 1], [ab_label["history"], ab_label["removal"]])
-    ax.set_ylim(0, 1.08)
-    ax.set_ylabel("share of collisions where B is\nthe most harmful object (top-1)")
-    ax.set_title(
-        "(a) Is the partner B the object\nwhose ablation hurts A the most?", loc="left"
-    )
-    ax.grid(axis="y", color=GRID, lw=0.8, zorder=0)
-    ax.legend(loc="upper left", fontsize=12.5)
+    ax.axhline(chance, color=INK_2, ls="--", lw=2, zorder=1, label=f"chance ({chance:.2f})")
+    ax.set_xticks([0, 1], ["1 · History\nmasked", "2 · Object\nremoved"])
+    ax.set_ylim(0, 1.1)
+    ax.set_yticks([0, 0.25, 0.5, 0.75, 1.0])
+    ax.grid(axis="y", color=GRID, lw=1, zorder=0)
+    fig.legend(*ax.get_legend_handles_labels(), loc="upper center", ncol=3, fontsize=18,
+               bbox_to_anchor=(0.5, 1.0), handlelength=1.4, columnspacing=1.6)
+    ax.set_title("(a) B ranked most harmful (top-1)", loc="left", fontsize=21)
 
-    ax = fig.add_subplot(gs[1])
+    ax = axes[1]
     objects = (
-        ("ratio_partner", "partner B"),
-        ("ratio_others", "another object"),
-        ("ratio_self", "A itself"),
+        ("ratio_partner", "partner\nB"),
+        ("ratio_others", "another\nobject"),
+        ("ratio_self", "A\nitself"),
     )
     for i, (metric, _) in enumerate(objects):
         for j, m in enumerate(models):
@@ -476,7 +375,7 @@ def fig2() -> None:
             )
             ax.bar(x, v - 1, w * 0.92, bottom=1, color=MODEL_COLOR[m], zorder=2)
             ax.errorbar(
-                x, v, yerr=[[v - lo], [hi - v]], color=INK, capsize=4, lw=1.5, zorder=3
+                x, v, yerr=[[v - lo], [hi - v]], color=INK, capsize=5, lw=2, zorder=3
             )
             ax.text(
                 x,
@@ -484,8 +383,9 @@ def fig2() -> None:
                 f"×{v:.1f}",
                 ha="center",
                 va="bottom",
-                fontsize=13,
+                fontsize=19 if v >= 1.5 else 16,
                 color=INK,
+                weight="bold",
             )
             rb = float(
                 get(
@@ -497,108 +397,26 @@ def fig2() -> None:
                     metric=metric,
                 )["value"]
             )
-            ax.plot(x + w * 0.32, rb, "o", mfc=SURFACE, mec=INK, ms=7, zorder=4)
-    ax.axhline(1, color=INK_2, lw=1.2, zorder=1)
+            ax.plot(x + w * 0.3, rb, "o", mfc=SURFACE, mec=INK, mew=1.8, ms=9, zorder=4)
+    ax.axhline(1, color=INK_2, lw=1.5, zorder=1)
     ax.set_yscale("log")
-    ax.set_ylim(0.85, 13)
+    ax.set_ylim(0.88, 14)
     ax.set_yticks([1, 2, 4, 8], ["×1", "×2", "×4", "×8"])
     ax.minorticks_off()
     ax.set_xticks(range(len(objects)), [o[1] for o in objects])
-    ax.set_ylabel("A's prediction error\n(× reference, median)")
-    ax.grid(axis="y", color=GRID, lw=0.8, zorder=0)
+    ax.grid(axis="y", color=GRID, lw=1, zorder=0)
     ax.set_title(
-        "(b) How much worse is the prediction of A?\n(2 · object removed)", loc="left"
-    )
-
-    ax = fig.add_subplot(gs[2])
-    ax.axis("off")
-    cj = float(
-        get(
-            rows,
-            section="ablation",
-            thresholds="main",
-            ablation="history",
-            model="cjepa",
-            metric="ratio_self",
-        )["value"]
-    )
-    oc = float(
-        get(
-            rows,
-            section="ablation",
-            thresholds="main",
-            ablation="history",
-            model="ocjepa",
-            metric="ratio_self",
-        )["value"]
-    )
-    ax.add_patch(
-        FancyBboxPatch(
-            (0.02, 0.1),
-            0.96,
-            0.8,
-            boxstyle="round,pad=0.02,rounding_size=0.03",
-            transform=ax.transAxes,
-            facecolor="#f1f0eb",
-            edgecolor="none",
-        )
-    )
-    ax.text(
-        0.08,
-        0.84,
-        "Why masking\nis not enough",
-        transform=ax.transAxes,
-        fontsize=14.5,
-        weight="bold",
-        color=INK,
-        va="top",
-    )
-    ax.text(
-        0.08,
-        0.66,
-        "With A's own past masked (1),\nthe error on A grows only\n"
-        f"×{cj:.1f} for C-JEPA, but ×{oc:.1f}\nfor OC-JEPA.\n\n"
-        "C-JEPA is trained to fill in\nmasked objects: a masked B\nis imputed from its first\n"
-        "frame, which hides the\ndependence on B.\nRemoving B (2) reveals it.",
-        transform=ax.transAxes,
-        fontsize=13,
-        color=INK_2,
-        va="top",
-        linespacing=1.35,
-    )
-
-    n_main = get(
-        rows,
-        section="ablation",
-        thresholds="main",
-        ablation="removal",
-        model="cjepa",
-        metric="top1",
-    )["n"]
-    n_rob = get(
-        rows,
-        section="ablation",
-        thresholds="robustness",
-        ablation="removal",
-        model="cjepa",
-        metric="top1",
-    )["n"]
-    fig.text(
-        0.5,
-        -0.05,
-        f"Error summed over T+7 … T+19. Bars: 95/5 windows ({n_main} target "
-        f"objects), 95% CI by video bootstrap; ○ = 90/10 windows ({n_rob}).",
-        ha="center",
-        fontsize=12,
-        color=INK_2,
+        "(b) Error on A, object removed",
+        loc="left",
+        fontsize=21,
     )
     save(fig, "fig2_results")
 
 
-# --- Figure 4: counterfactual ------------------------------------------------------------
+# --- Figure 4: counterfactual --------------------------------------------------------------
 def real_mask_centroids(
     video_id: int, frames: list[int], objects: list[int]
-) -> dict[int, np.ndarray]:
+) -> dict[Any, Any]:
     """Pixel centroids [len(frames), 2] of the derender object masks (ground-truth position)."""
     from probing.clevrer import match_objets as mo
 
@@ -614,7 +432,7 @@ def real_mask_centroids(
     ).open() as f:
         annotation = json.load(f)
     by_frame = {fr["frame_index"]: fr for fr in proposals["frames"]}
-    out = {o: np.full((len(frames), 2), np.nan) for o in objects}
+    out: dict[Any, Any] = {o: np.full((len(frames), 2), np.nan) for o in objects}
     masks_out: dict[tuple[int, int], np.ndarray] = {}
     for i, fr in enumerate(frames):
         masks, meta, _ = mo.decode_object_masks(by_frame[fr], annotation)
@@ -623,7 +441,7 @@ def real_mask_centroids(
                 m = masks[d["proposal_index"]]
                 out[d["object_id"]][i] = np.argwhere(m).mean(0)[::-1]
                 masks_out[(d["object_id"], fr)] = m
-    out["masks"] = masks_out  # type: ignore[index]
+    out["masks"] = masks_out
     return out
 
 
@@ -683,40 +501,58 @@ def cf_example(
     }
 
 
-def crop(
-    ax: plt.Axes, pts: np.ndarray, shape: tuple[int, ...], margin: float = 55
-) -> None:
+def crop_box(
+    pts: np.ndarray, shape: tuple[int, ...], aspect: float, margin: float = 45
+) -> tuple[float, float, float, float]:
+    """Box (x0, x1, y0, y1) around pts with a fixed width/height aspect, inside the image."""
     pts = pts[~np.isnan(pts).any(1)]
-    x0, y0 = pts.min(0) - margin
-    x1, y1 = pts.max(0) + margin
+    (x0, y0), (x1, y1) = pts.min(0) - margin, pts.max(0) + margin
     H, W = shape[:2]
-    ax.set_xlim(max(0, x0), min(W, x1))
-    ax.set_ylim(min(H, y1), max(0, y0))
+    cx, cy, w, h = (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0
+    w, h = max(w, h * aspect), max(h, w / aspect)
+    w, h = min(w, W), min(h, H)
+    x0 = float(np.clip(cx - w / 2, 0, W - w))
+    y0 = float(np.clip(cy - h / 2, 0, H - h))
+    return x0, x0 + w, y0, y0 + h
 
 
-def draw_example_panels(axes: list[plt.Axes], ex: dict[str, Any]) -> None:
+def draw_example_panels(
+    axes: list[plt.Axes], ex: dict[str, Any], aspect: float
+) -> None:
     w, frames, imgs = ex["w"], ex["frames"], ex["imgs"]
     th = config.HISTORY_FRAMES
     a, b, t_col = ex["a"], ex["b"], w["collision_frame"]
     gt = real_mask_centroids(w["video_id"], [*frames[:th], t_col, *frames[th:]], [a, b])
-    hist = slice(0, th)
     fut = slice(th + 1, None)
     star = (gt[a][th] + gt[b][th]) / 2  # contact point at the collision frame
     f_last, f_prev = frames[th - 1], frames[th - 2]
-    region = np.vstack([gt[a], gt[b], ex["line"], ex["with_b"], ex["without_b"]])
+    box = crop_box(
+        np.vstack([gt[a], gt[b], ex["line"], ex["with_b"], ex["without_b"]]),
+        imgs[f_last].shape,
+        aspect,
+    )
 
     def outline(ax: plt.Axes, obj: int, frame: int, color: str) -> None:
         m = gt["masks"].get((obj, frame))
         if m is not None:
-            ax.contour(m.astype(float), levels=[0.5], colors=[color], linewidths=2.2)
+            ax.contour(m.astype(float), levels=[0.5], colors=[color], linewidths=3)
 
-    # 1. before the collision
-    ax = axes[0]
+    def tag(ax: plt.Axes, xy: np.ndarray, name: str, color: str) -> None:
+        ax.text(
+            xy[0] - 14,
+            xy[1] - 30,
+            name,
+            color=color,
+            fontsize=24,
+            weight="bold",
+            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1.5},
+        )
+
+    ax = axes[0]  # 1. before the collision
     ax.imshow(imgs[f_last])
     for obj, color, name in ((a, A_COLOR, "A"), (b, B_COLOR, "B")):
         p = gt[obj]
         outline(ax, obj, f_last, color)
-        ax.plot(*p[hist].T, "-", color=color, lw=2.5, alpha=0.8)
         v = (
             (p[th - 1] - p[th - 2]) / (f_last - f_prev) * 8
         )  # displacement over 8 frames
@@ -725,115 +561,97 @@ def draw_example_panels(axes: list[plt.Axes], ex: dict[str, Any]) -> None:
                 tuple(p[th - 1]),
                 tuple(p[th - 1] + v),
                 arrowstyle="-|>",
-                mutation_scale=22,
+                mutation_scale=30,
                 color=color,
-                lw=2.8,
+                lw=3.5,
                 zorder=5,
             )
         )
-        ax.text(
-            *(p[th - 1] + [-16, -26]),
-            name,
-            color=color,
-            fontsize=16,
-            weight="bold",
-            bbox={"facecolor": SURFACE, "edgecolor": "none", "alpha": 0.8, "pad": 1},
-        )
-    ax.set_title("1 · Before the collision (T−1)\npast path and velocity", loc="left")
+        tag(ax, p[th - 1], name, color)
+    ax.set_title("1 · Before (T−1)", loc="left")
 
-    # 2. what happened
-    ax = axes[1]
+    ax = axes[1]  # 2. what happened
     ax.imshow(imgs[frames[-1]])
     for obj, color, name in ((b, B_COLOR, "B"), (a, A_COLOR, "A")):
         p = gt[obj]
         outline(ax, obj, frames[-1], color)
-        ax.plot(*np.vstack([p[th - 1], p[th], p[fut]]).T, "-", color=color, lw=2.8)
-        ax.text(
-            *(p[-1] + [-16, -26]),
-            name,
-            color=color,
-            fontsize=16,
-            weight="bold",
-            bbox={"facecolor": SURFACE, "edgecolor": "none", "alpha": 0.8, "pad": 1},
-        )
-    ax.plot(*star, marker="*", ms=26, color=COLLISION, mec=SURFACE, zorder=6)
-    ax.set_title("2 · What happened (T+19)\nB hits A, A is deflected", loc="left")
+        ax.plot(*np.vstack([p[th - 1], p[th], p[fut]]).T, "-", color=color, lw=3.5)
+        tag(ax, p[-1], name, color)
+    ax.plot(*star, marker="*", ms=34, color=COLLISION, mec="white", mew=1.5, zorder=6)
+    ax.set_title("2 · What happened (T+19)", loc="left")
 
-    # 3. prediction
-    ax = axes[2]
-    ax.imshow(0.55 * imgs[f_last] + 0.45 * 0.95)
-    ax.plot(
-        *ex["real_A"][th - 1 :].T,
-        "-",
-        color=A_COLOR,
-        lw=2.5,
-        alpha=0.7,
-        label="A, real path",
-    )
-    ax.plot(
-        *ex["line"].T, "--", color=INK_2, lw=2.6, label="A without collision (straight)"
-    )
-    ax.plot(
-        *ex["with_b"].T,
-        "-o",
-        color=WITH_B,
-        lw=2.8,
-        ms=6,
-        label="A predicted, B present",
-    )
-    ax.plot(
-        *ex["without_b"].T,
-        "-o",
-        color=WITHOUT_B,
-        lw=2.8,
-        ms=6,
-        label="A predicted, B removed",
-    )
+    ax = axes[2]  # 3. prediction
+    ax.imshow(0.55 * imgs[f_last] + 0.45 * 0.97)
+    ax.plot(*ex["real_A"][th - 1 :].T, "-", color=A_COLOR, lw=3, alpha=0.75)
+    ax.plot(*ex["line"].T, "--", color=INK_2, lw=3.2)
+    ax.plot(*ex["with_b"].T, "-o", color=WITH_B, lw=3.5, ms=8)
+    ax.plot(*ex["without_b"].T, "-o", color=WITHOUT_B, lw=3.5, ms=8)
     ax.plot(
         *ex["with_b"][0],
         marker="*",
-        ms=26,
+        ms=34,
         color=COLLISION,
-        mec=SURFACE,
+        mec="white",
+        mew=1.5,
         zorder=6,
         ls="none",
     )
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.02), ncol=2, fontsize=12.5,
-              columnspacing=1.2, handlelength=2.2)
-    ax.set_title("3 · C-JEPA's prediction of A\nwith B / with B removed", loc="left")
+    ax.set_title("3 · C-JEPA predicts A", loc="left")
 
     for ax in axes:
-        crop(ax, region, imgs[f_last].shape)
+        ax.set_xlim(box[0], box[1])
+        ax.set_ylim(box[3], box[2])
         ax.set_axis_off()
 
 
 def fig4a() -> None:
     ex = cf_example("cjepa", F4_EXAMPLE[:2], target_slot=F4_EXAMPLE[2])
-    fig, axes = plt.subplots(1, 3, figsize=(21, 6.2))
-    draw_example_panels(list(axes), ex)
-    fig.text(
-        0.5,
-        -0.06,
-        "Panels 1–2: positions from the ground-truth object masks. Panel 3: "
-        "centroids of the slot masks decoded from the predicted slots (VideoSAUR decoder). "
-        f"Video {F4_EXAMPLE[0]}, chosen for clarity.",
-        ha="center",
-        fontsize=12,
-        color=INK_2,
+    fig = plt.figure(figsize=(36.5 * CM, 9.6 * CM))
+    pw, ph, y0 = 0.322, 0.70, 0.2  # panel width/height (figure fraction)
+    axes = [fig.add_axes([0.004 + i * 0.334, y0, pw, ph]) for i in range(3)]
+    aspect = (pw * 36.5) / (ph * 9.6)
+    draw_example_panels(axes, ex, aspect)
+    handles = [
+        Line2D([], [], color=A_COLOR, lw=3.5, label="A, real path"),
+        Line2D([], [], color=INK_2, lw=3.2, ls="--", label="A without collision"),
+        Line2D(
+            [], [], color=WITH_B, lw=3.5, marker="o", ms=8, label="predicted, B present"
+        ),
+        Line2D(
+            [],
+            [],
+            color=WITHOUT_B,
+            lw=3.5,
+            marker="o",
+            ms=8,
+            label="predicted, B removed",
+        ),
+        Line2D(
+            [], [], ls="none", marker="*", ms=24, color=COLLISION, label="collision"
+        ),
+    ]
+    fig.legend(
+        handles=handles,
+        loc="lower center",
+        ncol=5,
+        bbox_to_anchor=(0.5, -0.01),
+        fontsize=16.5,
+        handlelength=1.8,
+        columnspacing=1.0,
     )
-    fig.subplots_adjust(wspace=0.05)
     save(fig, "fig4a_counterfactual_example")
 
 
 def fig4b() -> None:
     rows = read_numbers()
-    fig, ax = plt.subplots(figsize=(8.5, 6.4))
-    w = 0.36
+    fig, ax = plt.subplots(figsize=(14.5 * CM, 9.6 * CM))
+    fig.subplots_adjust(left=0.27, right=0.98, top=0.78, bottom=0.14)
+    w = 0.38
     for i, m in enumerate(("cjepa", "ocjepa")):
         for j, (metric, color, name) in enumerate(
             (
-                ("frac_undone", WITHOUT_B, "partner B removed"),
-                ("frac_undone_ctrl", MUTED, "unrelated object removed (control)"),
+                ("frac_undone", WITHOUT_B, "B removed"),
+                ("frac_undone_ctrl", MUTED, "control"),
             )
         ):
             v, lo, hi = value_ci(
@@ -850,58 +668,140 @@ def fig4b() -> None:
                 x, v, w * 0.92, color=color, zorder=2, label=name if i == 0 else None
             )
             ax.errorbar(
-                x, v, yerr=[[v - lo], [hi - v]], color=INK, capsize=4, lw=1.5, zorder=3
+                x, v, yerr=[[v - lo], [hi - v]], color=INK, capsize=5, lw=2, zorder=3
             )
             ax.text(
                 x,
-                max(hi, 0) + 0.03,
+                max(hi, 0) + 0.04,
                 f"{100 * v:.0f}%",
                 ha="center",
                 va="bottom",
-                fontsize=14,
+                fontsize=19,
                 color=INK,
+                weight="bold",
             )
-    n = get(
+    ax.axhline(0, color=INK_2, lw=1.5)
+    ax.axhline(1, color=INK_2, lw=1.5, ls="--")
+    ax.set_xticks([0, 1], [MODEL_LABEL["cjepa"], MODEL_LABEL["ocjepa"]])
+    ax.set_ylim(-0.15, 1.3)
+    ax.set_yticks([0, 0.5, 1], ["0%", "50%", "100%"])
+    ax.grid(axis="y", color=GRID, lw=1, zorder=0)
+    ax.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.45, 1.33),
+        ncol=2,
+        fontsize=18,
+        handlelength=1.2,
+        columnspacing=1.2,
+    )
+    ax.set_ylabel("deflection cancelled", fontsize=17)
+    save(fig, "fig4b_counterfactual_summary")
+
+
+# --- Numbers for the poster text ------------------------------------------------------------
+def numbers() -> None:
+    """figures/poster/numbers.tex: one macro per number quoted in the poster text."""
+    rows = read_numbers()
+    model_tag = {"cjepa": "CJ", "ocjepa": "OC"}
+    macros: dict[str, str] = {}
+    for m, tag_ in model_tag.items():
+        for ab, ab_tag in (("history", "Masked"), ("removal", "Removed")):
+            r = get(
+                rows,
+                section="ablation",
+                thresholds="main",
+                ablation=ab,
+                model=m,
+                metric="top1",
+            )
+            macros[f"TopOne{ab_tag}{tag_}"] = f"{float(r['value']):.2f}"
+            rr = get(
+                rows,
+                section="ablation",
+                thresholds="robustness",
+                ablation=ab,
+                model=m,
+                metric="top1",
+            )
+            macros[f"TopOne{ab_tag}{tag_}Rob"] = f"{float(rr['value']):.2f}"
+        for metric, mtag in (
+            ("ratio_partner", "Partner"),
+            ("ratio_others", "Other"),
+            ("ratio_self", "Self"),
+        ):
+            r = get(
+                rows,
+                section="ablation",
+                thresholds="main",
+                ablation="removal",
+                model=m,
+                metric=metric,
+            )
+            macros[f"Ratio{mtag}{tag_}"] = f"{float(r['value']):.1f}"
+        r = get(
+            rows,
+            section="ablation",
+            thresholds="main",
+            ablation="history",
+            model=m,
+            metric="ratio_self",
+        )
+        macros[f"RatioSelfMasked{tag_}"] = f"{float(r['value']):.1f}"
+        for metric, mtag in (
+            ("frac_undone", "Undone"),
+            ("frac_undone_ctrl", "UndoneCtrl"),
+        ):
+            for th, ttag in (("main", ""), ("robustness", "Rob")):
+                r = get(
+                    rows,
+                    section="counterfactual",
+                    thresholds=th,
+                    model=m,
+                    metric=metric,
+                )
+                macros[f"{mtag}{tag_}{ttag}"] = f"{100 * float(r['value']):.0f}"
+    r = get(
+        rows,
+        section="ablation",
+        thresholds="main",
+        ablation="removal",
+        model="cjepa",
+        metric="top1",
+    )
+    macros["Chance"] = (
+        f"{float(get(rows, section='ablation', thresholds='main', ablation='removal', model='cjepa', metric='chance')['value']):.2f}"
+    )
+    macros["NTargets"] = r["n"]
+    macros["NWindows"] = r["n_windows"]
+    macros["NTargetsRob"] = get(
+        rows,
+        section="ablation",
+        thresholds="robustness",
+        ablation="removal",
+        model="cjepa",
+        metric="top1",
+    )["n"]
+    macros["NCounterfactual"] = get(
         rows,
         section="counterfactual",
         thresholds="main",
         model="cjepa",
         metric="frac_undone",
     )["n"]
-    ax.axhline(0, color=INK_2, lw=1.2)
-    ax.axhline(1, color=INK_2, lw=1.2, ls="--")
-    ax.text(
-        1.6,
-        1.02,
-        "A exactly on the straight line",
-        ha="right",
-        va="bottom",
-        fontsize=11.5,
-        color=INK_2,
+    macros["DeviationStep"] = (
+        f"{float(get(rows, section='physics', metric='deviation_step')['value']):.0f}"
     )
-    ax.set_xticks([0, 1], [MODEL_LABEL["cjepa"], MODEL_LABEL["ocjepa"]])
-    ax.set_ylim(-0.15, 1.3)
-    ax.set_yticks([0, 0.25, 0.5, 0.75, 1], ["0%", "25%", "50%", "75%", "100%"])
-    ax.set_ylabel(
-        "share of the collision's deflection\ncancelled in the prediction of A (median)"
-    )
-    ax.grid(axis="y", color=GRID, lw=0.8, zorder=0)
-    ax.legend(loc="upper left", fontsize=12)
-    ax.set_title("Removing B cancels the collision's effect on A", loc="left")
-    fig.text(
-        0.5,
-        -0.04,
-        f"{n} target objects with a clearly visible deflection (95/5 windows); "
-        "95% CI by video bootstrap.",
-        ha="center",
-        fontsize=11.5,
-        color=INK_2,
-    )
-    save(fig, "fig4b_counterfactual_summary")
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "% Generated by ablation/make_figures.py from results/poster_numbers.csv -- do not edit"
+    ]
+    lines += [f"\\newcommand{{\\{k}}}{{{v}}}" for k, v in macros.items()]
+    (OUT_DIR / "numbers.tex").write_text("\n".join(lines) + "\n")
+    print(f"Wrote {OUT_DIR / 'numbers.tex'} ({len(macros)} macros)")
 
 
 def f4_candidates() -> None:
-    """Fig4a panel 3 for the default example and perfectly matched windows."""
+    """Fig4a for the default example and perfectly matched windows."""
     from ablation.windows import load_windows
 
     perfect = {
@@ -921,21 +821,27 @@ def f4_candidates() -> None:
         if key != F4_EXAMPLE[:2] and key not in perfect:
             continue
         ex = cf_example("cjepa", key, target_slot=int(r["target_slot"]))
-        fig, axes = plt.subplots(1, 3, figsize=(18, 5.5))
-        draw_example_panels(list(axes), ex)
+        fig = plt.figure(figsize=(36.5 * CM, 9.6 * CM))
+        axes = [fig.add_axes([0.004 + i * 0.334, 0.05, 0.322, 0.8]) for i in range(3)]
+        draw_example_panels(axes, ex, (0.322 * 36.5) / (0.8 * 9.6))
         fig.suptitle(
-            f"video {key[0]} event {key[1]} target slot {r['target_slot']}: "
-            f"{100 * float(r['frac_undone']):.0f}% undone "
-            f"(control {100 * float(r['frac_undone_ctrl']):.0f}%)",
-            fontsize=12,
+            f"video {key[0]} event {key[1]} slot {r['target_slot']}: "
+            f"{100 * float(r['frac_undone']):.0f}% undone",
+            fontsize=14,
         )
         path = out_dir / f"{key[0]}_{key[1]}_slot{r['target_slot']}.png"
-        fig.savefig(path, dpi=100, bbox_inches="tight")
+        fig.savefig(path, dpi=80)
         plt.close(fig)
         print(f"Wrote {path}")
 
 
-FIGURES = {"fig1": fig1, "fig2": fig2, "fig4a": fig4a, "fig4b": fig4b}
+FIGURES = {
+    "fig1": fig1,
+    "fig2": fig2,
+    "fig4a": fig4a,
+    "fig4b": fig4b,
+    "numbers": numbers,
+}
 
 
 def main() -> None:

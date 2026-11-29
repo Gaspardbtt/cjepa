@@ -1,0 +1,196 @@
+\documentclass[final]{beamer}
+
+% Dimensions en cm
+\usepackage[size=a1,orientation=landscape,scale=1]{beamerposter}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{qrcode}
+
+\usecolortheme{seagull}
+\useinnertheme{rectangles}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=3cm,text margin right=3cm}
+
+\definecolor{posterblue}{HTML}{17304D}
+\definecolor{accentgreen}{HTML}{008300}
+\setbeamercolor{poster header}{fg=white,bg=posterblue}
+\setbeamercolor{block title}{fg=white,bg=posterblue}
+\setbeamercolor{block body}{fg=black,bg=black!3}
+\setbeamerfont{block title}{size=\huge,series=\bfseries}
+\setbeamerfont{block body}{size=\large}
+\setbeamercolor{itemize item}{fg=posterblue}
+
+\setbeamertemplate{block begin}{%
+  \par\vskip\medskipamount%
+  \vbox{%
+    \begin{beamercolorbox}[wd=\dimexpr\linewidth+1.5ex\relax,leftskip=0.8cm,ht=1.5cm,dp=0.6cm]{block title}%
+      \usebeamerfont*{block title}\insertblocktitle%
+    \end{beamercolorbox}}%
+  {\parskip0pt\par}%
+  \usebeamerfont{block body}%
+  \begin{beamercolorbox}[colsep*=.75ex,vmode]{block body}%
+    \vskip-.75ex\vbox{}%
+}
+\setbeamertemplate{block end}{\end{beamercolorbox}\vskip\smallskipamount}
+
+\title{Who Hit Whom? Probing Whether C-JEPA Uses Collision Partners}
+\author{Gaspard Botté \and Lylian Challier}
+\institute[shortinst]{
+  Master MVA, ENS Paris-Saclay \quad$\cdot$\quad Robotics course \\[0.4ex]
+  {\large\itshape Extension of Causal-JEPA (Nam et al., ICML 2026) [1]}
+}
+
+% Bloc à hauteur fixe : le contenu ne décale jamais la mise en page.
+% Si un texte est trop long, il déborde visiblement de son bloc -> raccourcir ou rééquilibrer.
+\newenvironment{fixedblock}[2]
+  {\begin{block}{#1}\begin{minipage}[t][#2][t]{\linewidth}\vspace{0pt}}
+  {\end{minipage}\end{block}}
+
+% --- Réutilisables --------------------------------------------------------------------
+% Figures et chiffres produits par ablation/make_figures.py (chemins relatifs à poster/)
+\graphicspath{{../figures/poster/}{../static/}}
+\input{../figures/poster/numbers.tex}
+
+% Figure pleine largeur (ou largeur donnée) centrée
+\newcommand{\posterfig}[2][\linewidth]{{\centering\includegraphics[width=#1]{#2}\par}}
+% Chiffre clé mis en valeur
+\newcommand{\keynum}[1]{{\color{posterblue}\bfseries #1}}
+% Liste à puces aérée
+\newenvironment{pitems}{\begin{itemize}\setlength{\itemsep}{0.35em}}{\end{itemize}}
+% Encadré question / message
+\newcommand{\highlight}[1]{%
+  \colorbox{posterblue!8}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\vspace{0.3em}#1\vspace{0.3em}}}}
+% Note de bas de bloc (sources, détails)
+\newcommand{\pnote}[1]{{\small\color{black!60}#1\par}}
+
+\begin{document}
+\begin{frame}[t,plain]
+
+  \begin{minipage}[c]{0.12\textwidth}
+    \centering
+    {\color{black}\qrcode[height=7cm]{https://github.com/Gaspardbtt/cjepa/tree/collision-ablation}}
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[c]{0.70\textwidth}
+    \begin{beamercolorbox}[wd=\linewidth,center,sep=1cm]{poster header}
+      {\VeryHuge\bfseries Who Hit Whom?\par}
+      \vspace{0.3cm}
+      {\Huge\bfseries Probing Whether C-JEPA Uses Collision Partners\par}
+      \vspace{0.5cm}
+      {\LARGE\insertauthor\par}
+      \vspace{0.3cm}
+      {\Large\insertinstitute\par}
+    \end{beamercolorbox}
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[c]{0.15\textwidth}
+    \centering
+    \includegraphics[width=\linewidth,height=4.5cm,keepaspectratio]{logos/mva.png}\par
+    \vspace{0.8cm}
+    \includegraphics[width=\linewidth,height=4.5cm,keepaspectratio]{logos/ensps-ups.png}
+  \end{minipage}
+
+  \vspace{1.5cm}
+
+  % Hauteurs calibrées pour l'A1 paysage (4 blocs par colonne, texte \large : total ~ 32,1 cm,
+  % vérifié à la compilation : aucun « Overfull \vbox »).
+  % Pour donner plus de place à un bloc, retirer la même hauteur à un autre bloc de la MÊME colonne.
+  \begin{columns}[T,onlytextwidth]
+
+    % Colonne 1 — Le papier C-JEPA
+    \begin{column}{0.32\textwidth}
+      \begin{fixedblock}{Motivation}{5.0cm}
+        \begin{pitems}
+          \item A \textbf{world model} predicts how a scene evolves. With several objects,
+                an object's future depends on the objects it \textbf{interacts} with.
+          \item Object-centric models split a video into object \textbf{slots}, but nothing
+                forces them to use interactions: they can extrapolate each object alone.
+        \end{pitems}
+      \end{fixedblock}
+      \begin{fixedblock}{C-JEPA Method}{15.9cm}
+        \posterfig{architecture.png}
+        \pnote{Adapted from [1].}
+        \begin{pitems}
+          \item A frozen encoder (VideoSAUR) turns each frame into \textbf{7 object slots}.
+          \item Training \textbf{masks whole objects}: a masked slot only keeps its first frame
+                (identity anchor). A transformer must recover the masked past and the future
+                $\Rightarrow$ it has to infer an object from the \textbf{others}.
+          \item \textbf{OC-JEPA}: same model trained without object masking.
+        \end{pitems}
+      \end{fixedblock}
+      \begin{fixedblock}{Key Results from the Paper}{6.6cm}
+        \begin{pitems}
+          \item \textbf{CLEVRER video QA}: about \keynum{+20 points} on counterfactual
+                questions over OC-JEPA (4 of 7 objects masked).
+          \item \textbf{Push-T control}: success close to DINO-WM (88.7\,\% vs 91.3\,\%) with
+                \keynum{$\sim$1\,\%} of the input tokens and \keynum{$>8\times$} faster planning.
+          \item \textbf{Theory}: the optimal masked predictor must use the objects that
+                \emph{influence} the masked one.
+        \end{pitems}
+      \end{fixedblock}
+      \begin{fixedblock}{Our Question}{5.4cm}
+        \highlight{\large The theory says C-JEPA \emph{should} rely on interacting objects.
+          \textbf{Does it?} When B hits A, is B the object A's prediction depends on most
+          --- and does the model know \textbf{what B does to A}?}
+        \vspace{0.4em}
+        \pnote{[1] H. Nam, Q. Le Lidec, L. Maes, Y. LeCun, R. Balestriero. Causal-JEPA: Learning
+          World Models through Object-Level Latent Interventions. ICML 2026.}
+      \end{fixedblock}
+    \end{column}
+
+    % Colonnes 2+3 — Notre extension
+    \begin{column}{0.66\textwidth}
+      \begin{fixedblock}{Setup: Ablating the Collision Partner}{10.0cm}
+        \textbf{\NWindows{} collisions} A--B in CLEVRER validation videos with a reliable
+        slot--object matching (\NTargets{} target objects). Pretrained C-JEPA and OC-JEPA, frozen.
+        We ablate \textbf{one object at a time} and measure the error on A \textbf{after the
+        collision} (T+7 to T+19: A leaves its straight line from step \DeviationStep{} on).
+        \vspace{0.3em}
+        \posterfig{fig1_ablation.pdf}
+      \end{fixedblock}
+      \begin{fixedblock}{Result 1 · Masking Hides the Partner, Removal Reveals It}{10.0cm}
+        \begin{minipage}[t]{0.64\linewidth}
+          \vspace{0pt}\posterfig{fig2_results.pdf}
+        \end{minipage}\hfill
+        \begin{minipage}[t]{0.34\linewidth}
+          \vspace{0pt}
+          \begin{pitems}
+            \item \textbf{Removed}: B is the most harmful object in \keynum{\TopOneRemovedCJ}
+                  of collisions (chance \Chance).
+            \item Removing B multiplies A's error by \keynum{$\times$\RatioPartnerCJ}, close to
+                  removing A itself ($\times$\RatioSelfCJ); another object:
+                  $\times$\RatioOtherCJ.
+            \item \textbf{Masked}: only \TopOneMaskedCJ. A masked object is
+                  \emph{imputed} from its first frame: masking A's own past raises its error
+                  only $\times$\RatioSelfMaskedCJ{} (OC-JEPA: $\times$\RatioSelfMaskedOC).
+          \end{pitems}
+          \pnote{Bars: 95/5 windows, 95\,\% CI (video bootstrap). $\circ$: 90/10 windows
+                 (\NTargetsRob{} targets).}
+        \end{minipage}
+      \end{fixedblock}
+      \begin{fixedblock}{Result 2 · Without B, the Model Predicts No Collision}{9.3cm}
+        \begin{minipage}[t]{0.70\linewidth}
+          \vspace{0pt}\posterfig{fig4a_counterfactual_example.pdf}
+        \end{minipage}\hfill
+        \begin{minipage}[t]{0.28\linewidth}
+          \vspace{0pt}\posterfig{fig4b_counterfactual_summary.pdf}
+        \end{minipage}
+      \end{fixedblock}
+      \begin{fixedblock}{Takeaways}{3.6cm}
+        \begin{pitems}
+          \item Removing the partner cancels \keynum{\UndoneCJ\,\%} of the collision's effect
+                on A (control: \UndoneCtrlCJ\,\%): C-JEPA uses B \textbf{in a physically correct way}.
+          \item \textbf{Masking is not removing}: a masked-trained model imputes hidden objects,
+                which hides its dependence on them.
+        \end{pitems}
+        \pnote{Limits: the partner is also the nearest object; positions come from coarse decoded
+          masks; slot identity is checked up to T+1; OC-JEPA has never seen masked inputs.}
+      \end{fixedblock}
+    \end{column}
+
+  \end{columns}
+
+\end{frame}
+\end{document}

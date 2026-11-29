@@ -65,6 +65,16 @@ Mesures calculées :
 
 Chaque mesure a son IC 95 % et la différence appariée C-JEPA − OC-JEPA.
 
+Test contrefactuel : sans B, le modèle prédit-il que A va tout droit ? Le test porte sur les 226 fenêtres 95/5 et demande le décodeur VideoSAUR.
+```bash
+uv run python -m ablation.counterfactual run --model cjepa --check --limit 3   # test : doit redonner les erreurs déjà sauvegardées
+uv run python -m ablation.counterfactual run --model cjepa
+uv run python -m ablation.counterfactual run --model ocjepa
+uv run python -m ablation.counterfactual summarize        # -> results/counterfactual_summary.csv
+uv run python -m ablation.plot_counterfactual --n 5       # -> figures/counterfactual_<video>_<event>.png
+uv run python -m ablation.video_counterfactual --n 5      # -> figures/videos/counterfactual_<video>_<event>.{mp4,gif}
+```
+
 Options de `analyze` :
 - `--horizons 1 3` : horizons à mettre dans `table_horizon.csv`. Par défaut, tous ceux qui ont été sauvegardés.
 - L'agrégat `sum_1-5` n'est calculé que si les horizons 1 à 5 sont tous présents.

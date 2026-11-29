@@ -73,6 +73,17 @@ ANNOTATION_DIR = REPO_ROOT / "data" / "CLEVRER" / "clevrer_annotation" / "val"
 EVAL_WINDOW = (3, 7)
 
 
+# Counterfactual test (fixed 28/11): all accepted main-threshold eval windows clean up to
+# step k+h; centroids of decoded slot masks in normalized image coordinates (x/W, y/H);
+# an instance is kept if the true deflection (straight line - true trajectory) exceeds
+# 2 decoder patches (2/14) at some evaluated step.
+VIDEOSAUR_CKPT = REPO_ROOT / "checkpoints" / "clevrer_videosaur_model.ckpt"
+VIDEO_DIR = REPO_ROOT / "data" / "CLEVRER" / "clevrer_video" / "val"
+CF_DECODE_SIZE = (160, 240)  # (H, W) of decoded masks, same aspect as CLEVRER frames
+CF_MIN_DEFLECTION = 2 / 14
+CF_PLOT_SEED = 0
+
+
 def horizon_frame(target_frame: int, h: int) -> int:
     """Video frame predicted at horizon h (h=1 is target_frame)."""
     return target_frame + FRAME_STEP * (h - 1)

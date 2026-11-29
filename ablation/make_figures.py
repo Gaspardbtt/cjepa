@@ -632,14 +632,19 @@ def f4_candidates() -> None:
         print(f"Wrote {path}")
 
 
-# --- Export for the LaTeX project ------------------------------------------------------------
+# --- Export for the LaTeX project and the README ------------------------------------------
 POSTER_IMG_DIR = config.REPO_ROOT / "poster" / "img"
+POSTER_VIDEO_DIR = config.REPO_ROOT / "poster" / "videos"
 POSTER_FILES = ("cjepa_masking.png", "fig_matching.pdf", "fig1_ablation.pdf",
-                "fig4a_counterfactual_example.pdf", "numbers.tex")
+                "fig4a_counterfactual_example.pdf", "numbers.tex",
+                # PNG copies: GitHub renders them in the README (PDFs are not inlined)
+                "fig_matching.png", "fig1_ablation.png", "fig4a_counterfactual_example.png")
 
 
 def export() -> None:
-    """Copy what poster/poster.tex needs into poster/img/ (self-contained LaTeX project)."""
+    """Copy what poster/poster.tex and the README need into versioned folders:
+    poster/img/ (figures, numbers.tex) and poster/videos/ (counterfactual videos: every
+    MP4, and the GIF of the fig4a example, shown inline in the README)."""
     import shutil
 
     POSTER_IMG_DIR.mkdir(parents=True, exist_ok=True)
@@ -649,6 +654,17 @@ def export() -> None:
     for f in POSTER_FILES:
         shutil.copy2(OUT_DIR / f, POSTER_IMG_DIR / f)
     print(f"Copied {len(POSTER_FILES)} files to {POSTER_IMG_DIR}")
+
+    video_dir = config.FIGURES_DIR / "videos"
+    if not video_dir.exists():
+        print(f"{video_dir} missing: run `python -m ablation.video_counterfactual` for videos")
+        return
+    POSTER_VIDEO_DIR.mkdir(parents=True, exist_ok=True)
+    example_gif = f"counterfactual_{F4_EXAMPLE[0]}_{F4_EXAMPLE[1]}.gif"
+    videos = sorted(video_dir.glob("*.mp4")) + [v for v in [video_dir / example_gif] if v.exists()]
+    for v in videos:
+        shutil.copy2(v, POSTER_VIDEO_DIR / v.name)
+    print(f"Copied {len(videos)} videos to {POSTER_VIDEO_DIR}")
 
 
 FIGURES = {

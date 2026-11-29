@@ -37,7 +37,7 @@ CM = 1 / 2.54
 
 # Palette (dataviz reference, validated with validate_palette.js, light mode).
 INK, INK_2, MUTED, GRID = "#1a1a19", "#4a4a47", "#8a8a85", "#e6e5e0"
-SURFACE = "#ffffff"  # matches the poster block body (black!3 is close to white)
+SURFACE = "#f8f9fb"  # = poster block body (blockbg) = background of the C-JEPA paper figure
 MODEL_COLOR = {"cjepa": "#2a78d6", "ocjepa": "#eb6834"}
 MODEL_LABEL = {"cjepa": "C-JEPA", "ocjepa": "OC-JEPA"}
 WITH_B, WITHOUT_B = "#6250d6", "#008300"  # predictions of A with / without B (fig4)
@@ -252,7 +252,7 @@ def fig1() -> None:
 
 
 # --- C-JEPA paper figure: object-level masking (right half of static/architecture.png) ---
-CJEPA_MASKING_BOX = (905, 25, 1995, 705)  # (left, top, right, bottom) pixels in architecture.png
+CJEPA_MASKING_BOX = (915, 30, 1975, 695)  # (left, top, right, bottom) pixels in architecture.png
 
 
 def cjepa_masking() -> None:

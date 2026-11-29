@@ -17,7 +17,8 @@
 \definecolor{accentgreen}{HTML}{008300}
 \setbeamercolor{poster header}{fg=white,bg=posterblue}
 \setbeamercolor{block title}{fg=white,bg=posterblue}
-\setbeamercolor{block body}{fg=black,bg=black!3}
+\definecolor{blockbg}{HTML}{F8F9FB}  % = fond des figures (make_figures.SURFACE) et de la figure de [1]
+\setbeamercolor{block body}{fg=black,bg=blockbg}
 \setbeamerfont{block title}{size=\huge,series=\bfseries}
 \setbeamerfont{block body}{size=\large}
 \setbeamercolor{itemize item}{fg=posterblue}
@@ -159,9 +160,9 @@
           Error on A over \textbf{T+7\ldots T+19}: A leaves its straight line from step \DeviationStep.
         \end{minipage}
       \end{fixedblock}
-      \begin{fixedblock}{\stitle{6}{Masking Hides the Partner, Removal Reveals It}}{8.3cm}
-        \begin{minipage}[t]{0.58\linewidth}
-          \vspace{0pt}\centering
+      \begin{fixedblock}{\stitle{6}{Masking Hides the Partner, Removal Reveals It}}{7.3cm}
+        \begin{minipage}[c]{0.58\linewidth}
+          \centering
           {\LARGE
           \begin{tabular}{l@{\hspace{1.2em}}c@{\hspace{1.2em}}c}
             \toprule
@@ -177,8 +178,7 @@
           \end{tabular}}
           \pnote{C-JEPA {\color{black!45}(OC-JEPA in grey)}. Top-1 chance: \Chance.}
         \end{minipage}\hfill
-        \begin{minipage}[t]{0.40\linewidth}
-          \vspace{0.2em}
+        \begin{minipage}[c]{0.40\linewidth}
           \highlight{\textbf{Masking is not removing.} C-JEPA \emph{imputes} a masked object from
             its first frame: masking an object's own past raises its error only
             \keynum{$\times$\RatioSelfMaskedCJ} (OC-JEPA: $\times$\RatioSelfMaskedOC). Its
@@ -203,12 +203,13 @@
             OC-JEPA: \UndoneOC\,\%. Unrelated object removed: $\approx$\,0\,\%.\par}}
         \end{minipage}
       \end{fixedblock}
-      \begin{fixedblock}{\stitle{8}{Takeaways}}{3.0cm}
+      \begin{fixedblock}{\stitle{8}{Takeaways}}{4.0cm}
+        {\Large
         \begin{pitems}
           \item C-JEPA's prediction of A \textbf{depends on its collision partner}, in a
                 physically correct way.
           \item \textbf{Masking is not removing}: a masked-trained model imputes hidden objects.
-        \end{pitems}
+        \end{pitems}}
         \pnote{Limits: the partner is also the nearest object; coarse decoded masks; slot
           identity checked up to T+1; OC-JEPA never saw masked inputs.}
       \end{fixedblock}

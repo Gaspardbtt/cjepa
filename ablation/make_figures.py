@@ -1,18 +1,17 @@
 """Poster figures (A1 landscape, English), generated at their printed size.
 
-Block widths of the LaTeX template: column 1 = 25.0 cm, extension (columns 2+3) = 51.5 cm.
-Every number is read from results/ files.
+Block widths of the LaTeX template (poster/poster.tex): column 1 = 25.0 cm, extension
+(columns 2+3) = 51.5 cm. Every number is read from results/ or windows.jsonl.
 
-  fig1   ablation schematic, in the visual language of the C-JEPA paper (circles = slots):
-         reference / 1 history masked / 2 object removed            51.5 x 8.4 cm
-  fig2   (a) partner ranked first (top-1) vs chance, both ablations; (b) error multiplier of
-         A when the partner / another object / A itself is removed     33 x 10.5 cm
-  fig4a  counterfactual example in 3 images (video 14805)            36.5 x 9.6 cm
-  fig4b  share of the collision deflection cancelled, partner vs control  14.5 x 9.6 cm
-  numbers.tex  LaTeX macros with every number quoted in the poster text
+  fig_matching  slot <-> object matching on the example video at T-1: VideoSAUR slots,
+                real object masks, matched A and B with coverage          25.2 x 8.6 cm
+  fig1          ablation schematic in the C-JEPA paper's visual language (circles = slots):
+                1 history masked / 2 object removed                       25.2 x 8.6 cm
+  fig4a         counterfactual example in 3 images (video 14805)          37.5 x 9.6 cm
+  numbers.tex   LaTeX macros with every number quoted in the poster text
 
 Outputs: figures/poster/<name>.{pdf,png} and figures/poster/numbers.tex
-Usage: uv run python -m ablation.make_figures [--only fig1 fig2 fig4a fig4b numbers]
+Usage: uv run python -m ablation.make_figures [--only fig1 matching fig4a numbers]
        uv run python -m ablation.make_figures --f4-candidates   # example candidates for fig4a
 """
 
@@ -224,193 +223,97 @@ def draw_grid(ax: plt.Axes, kind: str, title: str) -> None:
         weight="bold",
         color=INK,
     )
-    ax.set_xlim(-1.35, T + 0.1)
+    ax.set_xlim(-1.5, T + 0.1)
     ax.set_ylim(-0.25, n + 2.25)
     ax.set_aspect("equal")
     ax.axis("off")
 
 
 def fig1() -> None:
-    fig = plt.figure(figsize=(51.5 * CM, 8.4 * CM))
-    axes = [fig.add_axes([0.005 + i * 0.333, 0.17, 0.322, 0.83]) for i in range(3)]
-    for ax, (kind, title) in zip(
-        axes,
-        [
-            ("reference", "Reference"),
-            ("history", "1 · History masked"),
-            ("removal", "2 · Object removed"),
-        ],
-        strict=True,
-    ):
+    """Two ablations side by side (the reference is the full scene)."""
+    fig = plt.figure(figsize=(25.2 * CM, 8.6 * CM))
+    axes = [fig.add_axes([0.0 + i * 0.5, 0.27, 0.49, 0.73]) for i in range(2)]
+    for ax, (kind, title) in zip(axes, [("history", "1 · History masked"),
+                                        ("removal", "2 · Object removed")], strict=True):
         draw_grid(ax, kind, title)
     handles = [
-        Line2D(
-            [], [], ls="none", marker="o", ms=17, mfc=OBS_FILL, mec=OBS_EDGE, mew=1.6
-        ),
-        Line2D(
-            [], [], ls="none", marker="o", ms=17, mfc=MASK_FILL, mec=MASK_EDGE, mew=1.6
-        ),
-        Line2D(
-            [], [], ls="none", marker="s", ms=19, mfc="none", mec=INK, mew=1.8
-        ),
+        Line2D([], [], ls="none", marker="o", ms=15, mfc=OBS_FILL, mec=OBS_EDGE, mew=1.6),
+        Line2D([], [], ls="none", marker="o", ms=15, mfc=MASK_FILL, mec=MASK_EDGE, mew=1.6),
+        Rectangle((0, 0), 1, 1, fill=False, edgecolor=INK, lw=2.0, ls=(0, (3, 2))),
         Rectangle((0, 0), 1, 1, facecolor=EVAL_BAND, edgecolor="none"),
         Line2D([], [], color=COLLISION, lw=2.2, ls="--"),
     ]
-    names = [
-        "observed slot",
-        "masked / to predict",
-        "first frame (anchor)",
-        "evaluated: T+7 … T+19",
-        "collision",
-    ]
-    handles[2] = Rectangle(
-        (0, 0), 1, 1, fill=False, edgecolor=INK, lw=2.0, ls=(0, (3, 2))
-    )
-    fig.legend(
-        handles,
-        names,
-        loc="lower center",
-        ncol=5,
-        bbox_to_anchor=(0.5, 0.0),
-        fontsize=19,
-        handlelength=1.6,
-        columnspacing=2.2,
-    )
+    names = ["observed", "masked / predicted", "anchor (1st frame)", "error on A: T+7…T+19",
+             "collision"]
+    fig.legend(handles, names, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.01),
+               fontsize=17, handlelength=1.4, columnspacing=1.4, handletextpad=0.5)
     save(fig, "fig1_ablation")
 
 
-# --- Figure 2: results ----------------------------------------------------------------------
-def fig2() -> None:
-    rows = read_numbers()
-    models = ("cjepa", "ocjepa")
-    fig, axes = plt.subplots(
-        1, 2, figsize=(33 * CM, 10.5 * CM), gridspec_kw={"width_ratios": [1, 1.15]}
-    )
-    fig.subplots_adjust(left=0.085, right=0.995, top=0.78, bottom=0.17, wspace=0.28)
-    w = 0.36
+# --- Figure: slot <-> object matching -------------------------------------------------------
+SLOT_COLORS = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6")
 
+
+def fig_matching() -> None:
+    """Video of the fig4a example at T-1: VideoSAUR slots, real objects, matched pairs."""
+    from ablation.analyze import object_to_slot
+    from ablation.counterfactual import select_windows
+    from ablation.windows import load_windows
+    from probing.clevrer import match_objets as mo
+
+    key = F4_EXAMPLE[:2]
+    w = {(x["video_id"], x["event_index"]): x
+         for x in select_windows(load_windows(config.WINDOWS_PATH, measured_only=True))}[key]
+    frame = w["history_frames"][-1]
+    img = read_frames(w["video_id"], [frame])[frame]
+    H, W = img.shape[:2]
+    decoder = mo.load_decoder(str(config.VIDEOSAUR_CKPT))
+    slots = np.load(config.SLOTS_SUBSET_PATH)[str(w["video_id"])][[frame]]
+    slot_masks = mo.decode_slot_masks(decoder, slots, (H, W))[0]  # [7, H, W]
+    a, b = w["collision_objects"]
+    objs = list(w["required_object_ids"])
+    gt = real_mask_centroids(w["video_id"], [frame], objs)["masks"]
+    obj2slot = object_to_slot(w)
+    metrics = {p["object_id"]: p for p in w["pair_metrics"]}
+    obj_color = {o: (A_COLOR if o == a else B_COLOR if o == b else MUTED) for o in objs}
+
+    fig, axes = plt.subplots(1, 3, figsize=(25.2 * CM, 8.6 * CM))
+    fig.subplots_adjust(left=0.0, right=1.0, top=0.86, bottom=0.02, wspace=0.04)
     ax = axes[0]
-    for i, ab in enumerate(("history", "removal")):
-        for j, m in enumerate(models):
-            x = i + (j - 0.5) * w
-            v, lo, hi = value_ci(
-                get(
-                    rows,
-                    section="ablation",
-                    thresholds="main",
-                    ablation=ab,
-                    model=m,
-                    metric="top1",
-                )
-            )
-            ax.bar(
-                x,
-                v,
-                w * 0.92,
-                color=MODEL_COLOR[m],
-                zorder=2,
-                label=MODEL_LABEL[m] if i == 0 else None,
-            )
-            ax.errorbar(
-                x, v, yerr=[[v - lo], [hi - v]], color=INK, capsize=5, lw=2, zorder=3
-            )
-            ax.text(
-                x,
-                hi + 0.025,
-                f"{v:.2f}",
-                ha="center",
-                va="bottom",
-                fontsize=20,
-                color=INK,
-                weight="bold",
-            )
-            rb = float(
-                get(
-                    rows,
-                    section="ablation",
-                    thresholds="robustness",
-                    ablation=ab,
-                    model=m,
-                    metric="top1",
-                )["value"]
-            )
-            ax.plot(x + w * 0.3, rb, "o", mfc=SURFACE, mec=INK, mew=1.8, ms=9, zorder=4)
-    chance = float(
-        get(
-            rows,
-            section="ablation",
-            thresholds="main",
-            ablation="removal",
-            model="cjepa",
-            metric="chance",
-        )["value"]
-    )
-    ax.axhline(chance, color=INK_2, ls="--", lw=2, zorder=1, label=f"chance ({chance:.2f})")
-    ax.set_xticks([0, 1], ["1 · History\nmasked", "2 · Object\nremoved"])
-    ax.set_ylim(0, 1.1)
-    ax.set_yticks([0, 0.25, 0.5, 0.75, 1.0])
-    ax.grid(axis="y", color=GRID, lw=1, zorder=0)
-    fig.legend(*ax.get_legend_handles_labels(), loc="upper center", ncol=3, fontsize=18,
-               bbox_to_anchor=(0.5, 1.0), handlelength=1.4, columnspacing=1.6)
-    ax.set_title("(a) B ranked most harmful (top-1)", loc="left", fontsize=21)
-
+    over = img.copy()
+    for s in range(config.NUM_SLOTS):
+        over[slot_masks[s]] = 0.45 * over[slot_masks[s]] + 0.55 * np.array(
+            matplotlib.colors.to_rgb(SLOT_COLORS[s]))
+    ax.imshow(over)
+    ax.set_title("7 slots (VideoSAUR)", loc="left", fontsize=19)
     ax = axes[1]
-    objects = (
-        ("ratio_partner", "partner\nB"),
-        ("ratio_others", "another\nobject"),
-        ("ratio_self", "A\nitself"),
-    )
-    for i, (metric, _) in enumerate(objects):
-        for j, m in enumerate(models):
-            x = i + (j - 0.5) * w
-            v, lo, hi = value_ci(
-                get(
-                    rows,
-                    section="ablation",
-                    thresholds="main",
-                    ablation="removal",
-                    model=m,
-                    metric=metric,
-                )
-            )
-            ax.bar(x, v - 1, w * 0.92, bottom=1, color=MODEL_COLOR[m], zorder=2)
-            ax.errorbar(
-                x, v, yerr=[[v - lo], [hi - v]], color=INK, capsize=5, lw=2, zorder=3
-            )
-            ax.text(
-                x,
-                hi * 1.06,
-                f"×{v:.1f}",
-                ha="center",
-                va="bottom",
-                fontsize=19 if v >= 1.5 else 16,
-                color=INK,
-                weight="bold",
-            )
-            rb = float(
-                get(
-                    rows,
-                    section="ablation",
-                    thresholds="robustness",
-                    ablation="removal",
-                    model=m,
-                    metric=metric,
-                )["value"]
-            )
-            ax.plot(x + w * 0.3, rb, "o", mfc=SURFACE, mec=INK, mew=1.8, ms=9, zorder=4)
-    ax.axhline(1, color=INK_2, lw=1.5, zorder=1)
-    ax.set_yscale("log")
-    ax.set_ylim(0.88, 14)
-    ax.set_yticks([1, 2, 4, 8], ["×1", "×2", "×4", "×8"])
-    ax.minorticks_off()
-    ax.set_xticks(range(len(objects)), [o[1] for o in objects])
-    ax.grid(axis="y", color=GRID, lw=1, zorder=0)
-    ax.set_title(
-        "(b) Error on A, object removed",
-        loc="left",
-        fontsize=21,
-    )
-    save(fig, "fig2_results")
+    ax.imshow(img)
+    for o in objs:
+        m = gt.get((o, frame))
+        if m is not None:
+            ax.contour(m.astype(float), levels=[0.5], colors=[obj_color[o]], linewidths=2.4)
+    ax.set_title("real objects", loc="left", fontsize=19)
+    ax = axes[2]
+    ax.imshow(0.55 * img + 0.45 * 0.97)
+    for o, name in ((a, "A"), (b, "B")):
+        sm = slot_masks[obj2slot[o]]
+        rgb = np.array(matplotlib.colors.to_rgb(SLOT_COLORS[obj2slot[o]]))
+        layer = np.zeros((H, W, 4))
+        layer[sm] = [*rgb, 0.45]
+        ax.imshow(layer)
+        m = gt.get((o, frame))
+        ax.contour(m.astype(float), levels=[0.5], colors=[obj_color[o]], linewidths=2.6)
+        cy, cx = np.argwhere(m).mean(0)
+        cov = metrics[o]
+        # A's label above the object, B's below: they never overlap
+        dy, va = (-30, "bottom") if name == "A" else (30, "top")
+        ax.text(cx, cy + dy, f"{name}: {100 * cov['min_target_coverage']:.0f} %",
+                ha="center", va=va, fontsize=17, weight="bold", color=obj_color[o],
+                bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1})
+    ax.set_title("slot ↔ object", loc="left", fontsize=19)
+    for ax in axes:
+        ax.set_axis_off()
+    save(fig, "fig_matching")
 
 
 # --- Figure 4: counterfactual --------------------------------------------------------------
@@ -606,10 +509,10 @@ def draw_example_panels(
 
 def fig4a() -> None:
     ex = cf_example("cjepa", F4_EXAMPLE[:2], target_slot=F4_EXAMPLE[2])
-    fig = plt.figure(figsize=(36.5 * CM, 9.6 * CM))
+    fig = plt.figure(figsize=(37.5 * CM, 9.6 * CM))
     pw, ph, y0 = 0.322, 0.70, 0.2  # panel width/height (figure fraction)
     axes = [fig.add_axes([0.004 + i * 0.334, y0, pw, ph]) for i in range(3)]
-    aspect = (pw * 36.5) / (ph * 9.6)
+    aspect = (pw * 37.5) / (ph * 9.6)
     draw_example_panels(axes, ex, aspect)
     handles = [
         Line2D([], [], color=A_COLOR, lw=3.5, label="A, real path"),
@@ -640,62 +543,6 @@ def fig4a() -> None:
         columnspacing=1.0,
     )
     save(fig, "fig4a_counterfactual_example")
-
-
-def fig4b() -> None:
-    rows = read_numbers()
-    fig, ax = plt.subplots(figsize=(14.5 * CM, 9.6 * CM))
-    fig.subplots_adjust(left=0.27, right=0.98, top=0.78, bottom=0.14)
-    w = 0.38
-    for i, m in enumerate(("cjepa", "ocjepa")):
-        for j, (metric, color, name) in enumerate(
-            (
-                ("frac_undone", WITHOUT_B, "B removed"),
-                ("frac_undone_ctrl", MUTED, "control"),
-            )
-        ):
-            v, lo, hi = value_ci(
-                get(
-                    rows,
-                    section="counterfactual",
-                    thresholds="main",
-                    model=m,
-                    metric=metric,
-                )
-            )
-            x = i + (j - 0.5) * w
-            ax.bar(
-                x, v, w * 0.92, color=color, zorder=2, label=name if i == 0 else None
-            )
-            ax.errorbar(
-                x, v, yerr=[[v - lo], [hi - v]], color=INK, capsize=5, lw=2, zorder=3
-            )
-            ax.text(
-                x,
-                max(hi, 0) + 0.04,
-                f"{100 * v:.0f}%",
-                ha="center",
-                va="bottom",
-                fontsize=19,
-                color=INK,
-                weight="bold",
-            )
-    ax.axhline(0, color=INK_2, lw=1.5)
-    ax.axhline(1, color=INK_2, lw=1.5, ls="--")
-    ax.set_xticks([0, 1], [MODEL_LABEL["cjepa"], MODEL_LABEL["ocjepa"]])
-    ax.set_ylim(-0.15, 1.3)
-    ax.set_yticks([0, 0.5, 1], ["0%", "50%", "100%"])
-    ax.grid(axis="y", color=GRID, lw=1, zorder=0)
-    ax.legend(
-        loc="upper center",
-        bbox_to_anchor=(0.45, 1.33),
-        ncol=2,
-        fontsize=18,
-        handlelength=1.2,
-        columnspacing=1.2,
-    )
-    ax.set_ylabel("deflection cancelled", fontsize=17)
-    save(fig, "fig4b_counterfactual_summary")
 
 
 # --- Numbers for the poster text ------------------------------------------------------------
@@ -791,6 +638,14 @@ def numbers() -> None:
     macros["DeviationStep"] = (
         f"{float(get(rows, section='physics', metric='deviation_step')['value']):.0f}"
     )
+    from ablation.analyze import in_split, is_accepted
+    from ablation.windows import load_windows
+
+    windows = load_windows(config.WINDOWS_PATH, measured_only=True)
+    macros["NCollisionsAll"] = f"{len(windows):,}".replace(",", "\\,")
+    macros["NAcceptedMain"] = str(sum(
+        is_accepted(w, config.THRESHOLDS["main"]) and in_split(w["video_id"], "eval")
+        for w in windows))
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     lines = [
         "% Generated by ablation/make_figures.py from results/poster_numbers.csv -- do not edit"
@@ -837,9 +692,8 @@ def f4_candidates() -> None:
 
 FIGURES = {
     "fig1": fig1,
-    "fig2": fig2,
+    "matching": fig_matching,
     "fig4a": fig4a,
-    "fig4b": fig4b,
     "numbers": numbers,
 }
 

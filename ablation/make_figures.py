@@ -341,10 +341,10 @@ def fig2() -> None:
     )
     ax.axhline(chance, color=INK_2, ls="--", lw=1.5, zorder=1)
     ax.text(
-        1.55,
+        0.5,
         chance + 0.015,
         f"chance {chance:.2f}",
-        ha="right",
+        ha="center",
         va="bottom",
         fontsize=12,
         color=INK_2,
@@ -412,8 +412,8 @@ def fig2() -> None:
                 )
         ax.axhline(1, color=INK_2, lw=1.2, zorder=1)
         ax.set_yscale("log")
-        ax.set_ylim(0.8, 60)
-        ax.set_yticks([1, 2, 5, 10, 20, 50], ["×1", "×2", "×5", "×10", "×20", "×50"])
+        ax.set_ylim(0.8, 14)
+        ax.set_yticks([1, 2, 4, 8], ["×1", "×2", "×4", "×8"])
         ax.minorticks_off()
         ax.set_xticks(range(len(objects)), [o[1] for o in objects])
         ax.set_xlabel("ablated object")

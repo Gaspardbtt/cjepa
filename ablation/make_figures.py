@@ -127,7 +127,7 @@ def draw_grid(ax: plt.Axes, kind: str, title: str) -> None:
     T, Th = config.TOTAL_FRAMES, config.HISTORY_FRAMES
     k0, h0 = config.EVAL_WINDOW
     ev0, ev1 = Th + k0, Th + k0 + h0  # evaluated columns [ev0, ev1)
-    n, r_c = len(ROWS), 0.36
+    n, r_c = len(ROWS), 0.42
     ax.add_patch(
         Rectangle(
             (ev0 - 0.02, -0.1),
@@ -233,8 +233,8 @@ def fig1() -> None:
     """Two ablations side by side (the reference is the full scene)."""
     fig = plt.figure(figsize=(25.2 * CM, 8.6 * CM))
     axes = [fig.add_axes([0.0 + i * 0.5, 0.27, 0.49, 0.73]) for i in range(2)]
-    for ax, (kind, title) in zip(axes, [("history", "1 · History masked"),
-                                        ("removal", "2 · Object removed")], strict=True):
+    for ax, (kind, title) in zip(axes, [("history", "Masked history"),
+                                        ("removal", "Removed object")], strict=True):
         draw_grid(ax, kind, title)
     handles = [
         Line2D([], [], ls="none", marker="o", ms=15, mfc=OBS_FILL, mec=OBS_EDGE, mew=1.6),
@@ -250,12 +250,26 @@ def fig1() -> None:
     save(fig, "fig1_ablation")
 
 
+# --- C-JEPA paper figure: object-level masking (right half of static/architecture.png) ---
+CJEPA_MASKING_BOX = (905, 25, 1995, 705)  # (left, top, right, bottom) pixels in architecture.png
+
+
+def cjepa_masking() -> None:
+    """Crop of the paper's figure [1] keeping only its 'Object-Level Masking' panel."""
+    from PIL import Image
+
+    src = config.REPO_ROOT / "static" / "architecture.png"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    Image.open(src).crop(CJEPA_MASKING_BOX).save(OUT_DIR / "cjepa_masking.png")
+    print(f"Wrote {OUT_DIR / 'cjepa_masking.png'}")
+
+
 # --- Figure: slot <-> object matching -------------------------------------------------------
 SLOT_COLORS = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6")
 
 
 def fig_matching() -> None:
-    """Video of the fig4a example at T-1: VideoSAUR slots, real objects, matched pairs."""
+    """Video of the fig4a example at T-1: VideoSAUR slots, then slots of A and B on the real objects."""
     from ablation.analyze import object_to_slot
     from ablation.counterfactual import select_windows
     from ablation.windows import load_windows
@@ -277,24 +291,21 @@ def fig_matching() -> None:
     metrics = {p["object_id"]: p for p in w["pair_metrics"]}
     obj_color = {o: (A_COLOR if o == a else B_COLOR if o == b else MUTED) for o in objs}
 
-    fig, axes = plt.subplots(1, 3, figsize=(25.2 * CM, 8.6 * CM))
-    fig.subplots_adjust(left=0.0, right=1.0, top=0.86, bottom=0.02, wspace=0.04)
+    fig, axes = plt.subplots(1, 2, figsize=(25.2 * CM, 9.6 * CM))
+    fig.subplots_adjust(left=0.0, right=1.0, top=0.88, bottom=0.01, wspace=0.03)
     ax = axes[0]
     over = img.copy()
     for s in range(config.NUM_SLOTS):
         over[slot_masks[s]] = 0.45 * over[slot_masks[s]] + 0.55 * np.array(
             matplotlib.colors.to_rgb(SLOT_COLORS[s]))
     ax.imshow(over)
-    ax.set_title("7 slots (VideoSAUR)", loc="left", fontsize=19)
+    ax.set_title("VideoSAUR: 7 slots", loc="left", fontsize=20)
     ax = axes[1]
-    ax.imshow(img)
-    for o in objs:
+    ax.imshow(0.6 * img + 0.4 * 0.97)
+    for o in objs:  # real objects: grey outlines, A and B in their colours
         m = gt.get((o, frame))
-        if m is not None:
-            ax.contour(m.astype(float), levels=[0.5], colors=[obj_color[o]], linewidths=2.4)
-    ax.set_title("real objects", loc="left", fontsize=19)
-    ax = axes[2]
-    ax.imshow(0.55 * img + 0.45 * 0.97)
+        if m is not None and o not in (a, b):
+            ax.contour(m.astype(float), levels=[0.5], colors=[MUTED], linewidths=2)
     for o, name in ((a, "A"), (b, "B")):
         sm = slot_masks[obj2slot[o]]
         rgb = np.array(matplotlib.colors.to_rgb(SLOT_COLORS[obj2slot[o]]))
@@ -302,15 +313,15 @@ def fig_matching() -> None:
         layer[sm] = [*rgb, 0.45]
         ax.imshow(layer)
         m = gt.get((o, frame))
-        ax.contour(m.astype(float), levels=[0.5], colors=[obj_color[o]], linewidths=2.6)
+        ax.contour(m.astype(float), levels=[0.5], colors=[obj_color[o]], linewidths=3)
         cy, cx = np.argwhere(m).mean(0)
         cov = metrics[o]
         # A's label above the object, B's below: they never overlap
-        dy, va = (-30, "bottom") if name == "A" else (30, "top")
+        dy, va = (-32, "bottom") if name == "A" else (32, "top")
         ax.text(cx, cy + dy, f"{name}: {100 * cov['min_target_coverage']:.0f} %",
-                ha="center", va=va, fontsize=17, weight="bold", color=obj_color[o],
-                bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1})
-    ax.set_title("slot ↔ object", loc="left", fontsize=19)
+                ha="center", va=va, fontsize=19, weight="bold", color=obj_color[o],
+                bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1.5})
+    ax.set_title("slot ↔ real object", loc="left", fontsize=20)
     for ax in axes:
         ax.set_axis_off()
     save(fig, "fig_matching")
@@ -420,8 +431,9 @@ def crop_box(
 
 
 def draw_example_panels(
-    axes: list[plt.Axes], ex: dict[str, Any], aspect: float
+    axes: list[plt.Axes], ex: dict[str, Any], aspects: tuple[float, float]
 ) -> None:
+    """aspects = (width/height of panels 1-2, width/height of panel 3)."""
     w, frames, imgs = ex["w"], ex["frames"], ex["imgs"]
     th = config.HISTORY_FRAMES
     a, b, t_col = ex["a"], ex["b"], w["collision_frame"]
@@ -429,48 +441,33 @@ def draw_example_panels(
     fut = slice(th + 1, None)
     star = (gt[a][th] + gt[b][th]) / 2  # contact point at the collision frame
     f_last, f_prev = frames[th - 1], frames[th - 2]
-    box = crop_box(
-        np.vstack([gt[a], gt[b], ex["line"], ex["with_b"], ex["without_b"]]),
-        imgs[f_last].shape,
-        aspect,
-    )
+    shape = imgs[f_last].shape
+    box_ctx = crop_box(np.vstack([gt[a], gt[b], ex["line"], ex["with_b"], ex["without_b"]]),
+                       shape, aspects[0])
+    box_pred = crop_box(np.vstack([ex["line"], ex["with_b"], ex["without_b"],
+                                   ex["real_A"][th - 1:]]), shape, aspects[1], margin=28)
 
     def outline(ax: plt.Axes, obj: int, frame: int, color: str) -> None:
         m = gt["masks"].get((obj, frame))
         if m is not None:
             ax.contour(m.astype(float), levels=[0.5], colors=[color], linewidths=3)
 
-    def tag(ax: plt.Axes, xy: np.ndarray, name: str, color: str) -> None:
-        ax.text(
-            xy[0] - 14,
-            xy[1] - 30,
-            name,
-            color=color,
-            fontsize=24,
-            weight="bold",
-            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1.5},
-        )
+    def tag(ax: plt.Axes, xy: np.ndarray, away: np.ndarray, name: str, color: str) -> None:
+        """Letter placed on the side opposite to `away` (e.g. the velocity arrow)."""
+        d = -away / (np.linalg.norm(away) + 1e-6) * 42
+        ax.text(*(xy + d), name, color=color, fontsize=24, weight="bold", ha="center",
+                va="center", zorder=7,
+                bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1.5})
 
     ax = axes[0]  # 1. before the collision
     ax.imshow(imgs[f_last])
     for obj, color, name in ((a, A_COLOR, "A"), (b, B_COLOR, "B")):
         p = gt[obj]
         outline(ax, obj, f_last, color)
-        v = (
-            (p[th - 1] - p[th - 2]) / (f_last - f_prev) * 8
-        )  # displacement over 8 frames
-        ax.add_patch(
-            FancyArrowPatch(
-                tuple(p[th - 1]),
-                tuple(p[th - 1] + v),
-                arrowstyle="-|>",
-                mutation_scale=30,
-                color=color,
-                lw=3.5,
-                zorder=5,
-            )
-        )
-        tag(ax, p[th - 1], name, color)
+        v = (p[th - 1] - p[th - 2]) / (f_last - f_prev) * 8  # displacement over 8 frames
+        ax.add_patch(FancyArrowPatch(tuple(p[th - 1]), tuple(p[th - 1] + v), arrowstyle="-|>",
+                                     mutation_scale=30, color=color, lw=3.5, zorder=5))
+        tag(ax, p[th - 1], v, name, color)
     ax.set_title("1 · Before (T−1)", loc="left")
 
     ax = axes[1]  # 2. what happened
@@ -479,69 +476,54 @@ def draw_example_panels(
         p = gt[obj]
         outline(ax, obj, frames[-1], color)
         ax.plot(*np.vstack([p[th - 1], p[th], p[fut]]).T, "-", color=color, lw=3.5)
-        tag(ax, p[-1], name, color)
+        tag(ax, p[-1], p[th] - p[-1], name, color)
     ax.plot(*star, marker="*", ms=34, color=COLLISION, mec="white", mew=1.5, zorder=6)
-    ax.set_title("2 · What happened (T+19)", loc="left")
+    ax.set_title("2 · Real outcome", loc="left")
 
-    ax = axes[2]  # 3. prediction
+    ax = axes[2]  # 3. prediction, zoomed on A
     ax.imshow(0.55 * imgs[f_last] + 0.45 * 0.97)
-    ax.plot(*ex["real_A"][th - 1 :].T, "-", color=A_COLOR, lw=3, alpha=0.75)
-    ax.plot(*ex["line"].T, "--", color=INK_2, lw=3.2)
-    ax.plot(*ex["with_b"].T, "-o", color=WITH_B, lw=3.5, ms=8)
-    ax.plot(*ex["without_b"].T, "-o", color=WITHOUT_B, lw=3.5, ms=8)
-    ax.plot(
-        *ex["with_b"][0],
-        marker="*",
-        ms=34,
-        color=COLLISION,
-        mec="white",
-        mew=1.5,
-        zorder=6,
-        ls="none",
-    )
-    ax.set_title("3 · C-JEPA predicts A", loc="left")
+    ax.plot(*ex["real_A"][th - 1:].T, "-", color=A_COLOR, lw=3.5, alpha=0.75)
+    ax.plot(*ex["line"].T, "--", color=INK_2, lw=4)
+    ax.plot(*ex["with_b"].T, "-o", color=WITH_B, lw=4.5, ms=10)
+    ax.plot(*ex["without_b"].T, "-o", color=WITHOUT_B, lw=4.5, ms=10)
+    ax.plot(*ex["with_b"][0], marker="*", ms=38, color=COLLISION, mec="white", mew=1.5,
+            zorder=6, ls="none")
+    ax.set_title("3 · C-JEPA predicts A (zoom)", loc="left")
 
-    for ax in axes:
+    for ax, box in zip(axes, (box_ctx, box_ctx, box_pred), strict=True):
         ax.set_xlim(box[0], box[1])
         ax.set_ylim(box[3], box[2])
         ax.set_axis_off()
 
 
+FIG4A_SIZE = (37.5, 9.6)  # cm
+FIG4A_WIDTHS = (0.27, 0.27, 0.43)  # panel widths (figure fraction): the prediction is wider
+
+
+def fig4a_axes(fig: plt.Figure, y0: float, ph: float) -> tuple[list[plt.Axes], tuple[float, float]]:
+    x, axes = 0.003, []
+    for pw in FIG4A_WIDTHS:
+        axes.append(fig.add_axes([x, y0, pw, ph]))
+        x += pw + 0.012
+    wcm, hcm = FIG4A_SIZE
+    aspects = ((FIG4A_WIDTHS[0] * wcm) / (ph * hcm), (FIG4A_WIDTHS[2] * wcm) / (ph * hcm))
+    return axes, aspects
+
+
 def fig4a() -> None:
     ex = cf_example("cjepa", F4_EXAMPLE[:2], target_slot=F4_EXAMPLE[2])
-    fig = plt.figure(figsize=(37.5 * CM, 9.6 * CM))
-    pw, ph, y0 = 0.322, 0.70, 0.2  # panel width/height (figure fraction)
-    axes = [fig.add_axes([0.004 + i * 0.334, y0, pw, ph]) for i in range(3)]
-    aspect = (pw * 37.5) / (ph * 9.6)
-    draw_example_panels(axes, ex, aspect)
+    fig = plt.figure(figsize=(FIG4A_SIZE[0] * CM, FIG4A_SIZE[1] * CM))
+    axes, aspects = fig4a_axes(fig, y0=0.2, ph=0.70)
+    draw_example_panels(axes, ex, aspects)
     handles = [
         Line2D([], [], color=A_COLOR, lw=3.5, label="A, real path"),
         Line2D([], [], color=INK_2, lw=3.2, ls="--", label="A without collision"),
-        Line2D(
-            [], [], color=WITH_B, lw=3.5, marker="o", ms=8, label="predicted, B present"
-        ),
-        Line2D(
-            [],
-            [],
-            color=WITHOUT_B,
-            lw=3.5,
-            marker="o",
-            ms=8,
-            label="predicted, B removed",
-        ),
-        Line2D(
-            [], [], ls="none", marker="*", ms=24, color=COLLISION, label="collision"
-        ),
+        Line2D([], [], color=WITH_B, lw=4, marker="o", ms=9, label="predicted, B present"),
+        Line2D([], [], color=WITHOUT_B, lw=4, marker="o", ms=9, label="predicted, B removed"),
+        Line2D([], [], ls="none", marker="*", ms=24, color=COLLISION, label="collision"),
     ]
-    fig.legend(
-        handles=handles,
-        loc="lower center",
-        ncol=5,
-        bbox_to_anchor=(0.5, -0.01),
-        fontsize=16.5,
-        handlelength=1.8,
-        columnspacing=1.0,
-    )
+    fig.legend(handles=handles, loc="lower center", ncol=5, bbox_to_anchor=(0.5, -0.01),
+               fontsize=16.5, handlelength=1.8, columnspacing=1.0)
     save(fig, "fig4a_counterfactual_example")
 
 
@@ -676,9 +658,9 @@ def f4_candidates() -> None:
         if key != F4_EXAMPLE[:2] and key not in perfect:
             continue
         ex = cf_example("cjepa", key, target_slot=int(r["target_slot"]))
-        fig = plt.figure(figsize=(36.5 * CM, 9.6 * CM))
-        axes = [fig.add_axes([0.004 + i * 0.334, 0.05, 0.322, 0.8]) for i in range(3)]
-        draw_example_panels(axes, ex, (0.322 * 36.5) / (0.8 * 9.6))
+        fig = plt.figure(figsize=(FIG4A_SIZE[0] * CM, FIG4A_SIZE[1] * CM))
+        axes, aspects = fig4a_axes(fig, y0=0.05, ph=0.8)
+        draw_example_panels(axes, ex, aspects)
         fig.suptitle(
             f"video {key[0]} event {key[1]} slot {r['target_slot']}: "
             f"{100 * float(r['frac_undone']):.0f}% undone",
@@ -691,6 +673,7 @@ def f4_candidates() -> None:
 
 
 FIGURES = {
+    "cjepa_masking": cjepa_masking,
     "fig1": fig1,
     "matching": fig_matching,
     "fig4a": fig4a,

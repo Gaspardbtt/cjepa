@@ -1,7 +1,7 @@
 """Counterfactual test: without its partner, does the model predict the target going straight?
 
-For every accepted main-threshold eval window clean up to step k+h (config.EVAL_WINDOW),
-one predictor pass with 5 conditions (removal ablation = attention key mask):
+For every eligible window (accepted at --thresholds, eval split, clean up to step k+h of
+config.EVAL_WINDOW), one predictor pass with 5 conditions (removal ablation = attention key mask):
   ref      nothing removed
   rm_B     partner B removed     -> counterfactual for target A
   rm_A     partner A removed     -> counterfactual for target B
@@ -22,10 +22,10 @@ Per instance (target X, partner Y), over the evaluated steps t:
 Kept if max_t |e_t| > config.CF_MIN_DEFLECTION and all centroids exist.
 
 Usage:
-  uv run python -m ablation.counterfactual run --model cjepa [--limit N] [--check]
-  uv run python -m ablation.counterfactual summarize
-Outputs: results/counterfactual_<model>.npz (centroids), results/counterfactual_instances_<model>.csv,
-         results/counterfactual_summary.csv (both models + paired difference).
+  uv run python -m ablation.counterfactual run --model cjepa [--thresholds robustness] [--limit N] [--check]
+  uv run python -m ablation.counterfactual summarize [--thresholds robustness]
+Outputs (suffix _robustness for 90/10): results/counterfactual_centroids_<model>.npz,
+  results/counterfactual_instances_<model>.csv, results/counterfactual_summary.csv.
 """
 
 import argparse
@@ -38,14 +38,13 @@ import torch
 from ablation import config
 from ablation.analyze import (
     bootstrap_ci,
-    in_split,
-    is_accepted,
+    cluster_median_ci,
+    eligible_windows,
     load_annotation,
-    max_clean_horizon,
     object_to_slot,
+    positions,
     write_csv,
 )
-from ablation.proximity import positions
 from ablation.run_ablation import (
     build_masks,
     load_predictor,
@@ -64,19 +63,15 @@ def eval_indices() -> list[int]:
     return list(range(k0, k0 + h0))
 
 
-def select_windows(windows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Accepted (main thresholds), eval split, clean up to the last evaluated step."""
-    k0, h0 = config.EVAL_WINDOW
-    out = []
-    for w in windows:
-        if not (
-            is_accepted(w, config.THRESHOLDS["main"])
-            and in_split(w["video_id"], "eval")
-        ):
-            continue
-        if max_clean_horizon(w, load_annotation(w["video_id"])) >= k0 + h0:
-            out.append(w)
-    return out
+def select_windows(windows: list[dict[str, Any]], thresholds: str = "main") -> list[dict[str, Any]]:
+    """Eligible windows (see analyze.eligible_windows), in windows-file order."""
+    return eligible_windows(windows, thresholds)
+
+
+def out_path(kind: str, thresholds: str, model: str | None = None, ext: str = "csv") -> Any:
+    sfx = "" if thresholds == "main" else f"_{thresholds}"
+    name = f"counterfactual_{kind}_{model}" if model else f"counterfactual_{kind}"
+    return config.RESULTS_DIR / f"{name}{sfx}.{ext}"
 
 
 def window_frames(w: dict[str, Any]) -> list[int]:
@@ -165,11 +160,11 @@ def predict_window(
     return pred, real, removed
 
 
-def run(model: str, device: str, limit: int | None, check: bool) -> None:
+def run(model: str, device: str, thresholds: str, limit: int | None, check: bool) -> None:
     from probing.clevrer import match_objets as mo
 
     torch.manual_seed(0)
-    windows = select_windows(load_windows(config.WINDOWS_PATH, measured_only=True))
+    windows = select_windows(load_windows(config.WINDOWS_PATH, measured_only=True), thresholds)
     if limit is not None:
         windows = windows[:limit]
     if not windows:
@@ -227,7 +222,7 @@ def run(model: str, device: str, limit: int | None, check: bool) -> None:
 
     config.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(
-        config.RESULTS_DIR / f"counterfactual_{model}.npz",
+        out_path("centroids", thresholds, model, "npz"),
         real_c=real_c,
         pred_c=pred_c,
         removed=removed_arr,
@@ -235,7 +230,7 @@ def run(model: str, device: str, limit: int | None, check: bool) -> None:
         event_index=np.array([w["event_index"] for w in windows]),
     )
     write_csv(
-        config.RESULTS_DIR / f"counterfactual_instances_{model}.csv",
+        out_path("instances", thresholds, model),
         instance_metrics(windows, real_c, pred_c),
     )
 
@@ -304,23 +299,11 @@ def instance_metrics(
     return out
 
 
-def cluster_median_ci(values: np.ndarray, video_ids: np.ndarray) -> tuple[float, float]:
-    videos, inv = np.unique(video_ids, return_inverse=True)
-    by_video = [values[inv == j] for j in range(len(videos))]
-    rng = np.random.default_rng(config.BOOTSTRAP_SEED)
-    boot = np.empty(config.N_BOOTSTRAP)
-    for b in range(config.N_BOOTSTRAP):
-        draw = rng.integers(0, len(videos), size=len(videos))
-        boot[b] = np.median(np.concatenate([by_video[j] for j in draw]))
-    alpha = (1 - config.CI_LEVEL) / 2
-    lo, hi = np.quantile(boot, [alpha, 1 - alpha])
-    return float(lo), float(hi)
 
-
-def summarize() -> None:
+def summarize(thresholds: str) -> None:
     inst = {}
     for m in MODELS:
-        path = config.RESULTS_DIR / f"counterfactual_instances_{m}.csv"
+        path = out_path("instances", thresholds, m)
         if not path.exists():
             raise FileNotFoundError(
                 f"{path} missing: run `counterfactual run --model {m}`"
@@ -372,7 +355,7 @@ def summarize() -> None:
                     "n": len(v),
                 }
             )
-    write_csv(config.RESULTS_DIR / "counterfactual_summary.csv", out)
+    write_csv(out_path("summary", thresholds), out)
     for r in out:
         if "median" in r:
             print(
@@ -392,12 +375,14 @@ def main() -> None:
     p_run.add_argument("--device", default="cpu", choices=["cpu", "mps"])
     p_run.add_argument("--limit", type=int, default=None)
     p_run.add_argument("--check", action="store_true")
-    sub.add_parser("summarize")
+    p_sum = sub.add_parser("summarize")
+    for p in (p_run, p_sum):
+        p.add_argument("--thresholds", default="main", choices=sorted(config.THRESHOLDS))
     args = parser.parse_args()
     if args.cmd == "run":
-        run(args.model, args.device, args.limit, args.check)
+        run(args.model, args.device, args.thresholds, args.limit, args.check)
     else:
-        summarize()
+        summarize(args.thresholds)
 
 
 if __name__ == "__main__":

@@ -61,20 +61,23 @@ TARGET_POSITION = HISTORY_FRAMES  # prediction_step=1 -> position 6 = frame T+1
 HIDDEN_STEPS = range(1, HISTORY_FRAMES)  # hide steps 1-5, anchor t=0 kept
 N_CONDITIONS = 1 + NUM_SLOTS  # 0 = reference, k+1 = slot k hidden
 
-# --- Exploratory analyses (frozen 27/11, see Journal) ------------------------
+# --- Future steps ------------------------------------------------------------
 FRAME_STEP = 2  # frameskip used in training (scripts/clevrer/train_cjepa_from_slot.sh)
 HORIZONS = range(1, PRED_FRAMES + 1)  # h=1..10 <-> positions 6..15 <-> frame T+1+2(h-1)
-AGG_HORIZONS = range(1, 6)  # aggregate: errors summed over h=1..5 (positions 6-10)
 ANNOTATION_DIR = REPO_ROOT / "data" / "CLEVRER" / "clevrer_annotation" / "val"
 
 
 # Evaluation window after the collision (fixed 28/11): skip k steps, evaluate the next h
 # -> steps k+1..k+h = 4..10 = frames T+7..T+19 (errors summed over these steps).
+# Physical justification of k: the target's annotated trajectory leaves its pre-collision
+# constant-velocity line by more than DEVIATION_TAU (~ one object radius) at step 3 in the
+# median (poster_numbers.py); h = remaining steps up to the model's horizon (k + h = 10).
 EVAL_WINDOW = (3, 7)
+DEVIATION_TAU = 0.2
 
 
-# Counterfactual test (fixed 28/11): all accepted main-threshold eval windows clean up to
-# step k+h; centroids of decoded slot masks in normalized image coordinates (x/W, y/H);
+# Counterfactual test (fixed 28/11): all eligible windows (main thresholds; robustness
+# 90/10 too) clean up to step k+h; centroids of decoded slot masks in normalized image coordinates (x/W, y/H);
 # an instance is kept if the true deflection (straight line - true trajectory) exceeds
 # 2 decoder patches (2/14) at some evaluated step.
 VIDEOSAUR_CKPT = REPO_ROOT / "checkpoints" / "clevrer_videosaur_model.ckpt"
@@ -87,6 +90,7 @@ CF_PLOT_SEED = 0
 def horizon_frame(target_frame: int, h: int) -> int:
     """Video frame predicted at horizon h (h=1 is target_frame)."""
     return target_frame + FRAME_STEP * (h - 1)
+
 
 # --- Window acceptance thresholds (frozen 26/11) ----------------------------
 THRESHOLDS = {

@@ -1,6 +1,6 @@
 """Counterfactual videos: real video vs predicted object masks with and without partner B.
 
-Layout (one video per window, same random windows as plot_counterfactual.py):
+Layout (one video per window, N random eligible 95/5 windows, seed fixed in config):
   left (full height): the real video, A and B outlined (masks decoded from real slots)
   right, one row per model: "prédit avec B" | "prédit sans B"
     observed steps (T-11..T-1): real frame + masks of the real slots

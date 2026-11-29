@@ -10,7 +10,8 @@ Block widths of the LaTeX template (poster/poster.tex): column 1 = 25.0 cm, exte
   fig4a         counterfactual example in 3 images (video 14805)          37.5 x 9.6 cm
   numbers.tex   LaTeX macros with every number quoted in the poster text
 
-Outputs: figures/poster/<name>.{pdf,png} and figures/poster/numbers.tex
+Outputs: figures/poster/<name>.{pdf,png} and figures/poster/numbers.tex,
+copied into poster/img/ (the LaTeX project folder) by the `export` step.
 Usage: uv run python -m ablation.make_figures [--only fig1 matching fig4a numbers]
        uv run python -m ablation.make_figures --f4-candidates   # example candidates for fig4a
 """
@@ -672,12 +673,32 @@ def f4_candidates() -> None:
         print(f"Wrote {path}")
 
 
+# --- Export for the LaTeX project ------------------------------------------------------------
+POSTER_IMG_DIR = config.REPO_ROOT / "poster" / "img"
+POSTER_FILES = ("cjepa_masking.png", "fig_matching.pdf", "fig1_ablation.pdf",
+                "fig4a_counterfactual_example.pdf", "numbers.tex")
+
+
+def export() -> None:
+    """Copy what poster/poster.tex needs into poster/img/ (self-contained LaTeX project)."""
+    import shutil
+
+    POSTER_IMG_DIR.mkdir(parents=True, exist_ok=True)
+    missing = [f for f in POSTER_FILES if not (OUT_DIR / f).exists()]
+    if missing:
+        raise FileNotFoundError(f"Generate first (missing in {OUT_DIR}): {missing}")
+    for f in POSTER_FILES:
+        shutil.copy2(OUT_DIR / f, POSTER_IMG_DIR / f)
+    print(f"Copied {len(POSTER_FILES)} files to {POSTER_IMG_DIR}")
+
+
 FIGURES = {
     "cjepa_masking": cjepa_masking,
     "fig1": fig1,
     "matching": fig_matching,
     "fig4a": fig4a,
     "numbers": numbers,
+    "export": export,  # last: copies the files above into poster/img/
 }
 
 

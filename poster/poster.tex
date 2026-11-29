@@ -49,9 +49,10 @@
   {\end{minipage}\end{block}}
 
 % --- Réutilisables --------------------------------------------------------------------
-% Figures et chiffres produits par ablation/make_figures.py (chemins relatifs à poster/)
-\graphicspath{{../figures/poster/}{../static/}}
-\input{../figures/poster/numbers.tex}
+% Figures et chiffres produits par ablation/make_figures.py, copiés dans img/
+% (uv run python -m ablation.make_figures) : le dossier poster/ se compile seul.
+\graphicspath{{img/}}
+\input{img/numbers.tex}
 
 % Figure pleine largeur (ou largeur donnée) centrée
 \newcommand{\posterfig}[2][\linewidth]{{\centering\includegraphics[width=#1]{#2}\par}}

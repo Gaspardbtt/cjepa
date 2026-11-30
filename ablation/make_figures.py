@@ -246,18 +246,47 @@ def fig_removal() -> None:
     save(fig, "fig_removal")
 
 
-# --- C-JEPA paper figure: training pipeline (left half of static/architecture.png) ------
-CJEPA_TRAINING_BOX = (35, 140, 885, 800)  # (left, top, right, bottom) px, tight, no title
+# --- C-JEPA paper figure: training pipeline (Figure 1 of [1]) ----------------------------
+CJEPA_TRAINING_PT = (312.0, 204.0, 537.6, 383.5)  # (left, top, right, bottom) pt, PDF page 1
+CJEPA_TRAINING_DPI = 800  # ~330 ppi at its printed width on the poster
+CJEPA_TRAINING_BOX = (35, 140, 885, 800)  # fallback: same crop in static/architecture.png (px)
 
 
 def cjepa_training() -> None:
-    """Crop of the paper's figure [1] keeping only its 'C-JEPA Training' panel."""
+    """'C-JEPA Training' panel of [1], without its title. Rendered from the paper PDF (vector)
+    with pdftoppm; falls back to a low-resolution crop of static/architecture.png."""
+    import shutil
+    import subprocess
+
     from PIL import Image
 
-    src = config.REPO_ROOT / "static" / "architecture.png"
+    out = OUT_DIR / "cjepa_training.png"
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    Image.open(src).crop(CJEPA_TRAINING_BOX).save(OUT_DIR / "cjepa_training.png")
-    print(f"Wrote {OUT_DIR / 'cjepa_training.png'}")
+    if config.PAPER_PDF.exists() and shutil.which("pdftoppm"):
+        k = CJEPA_TRAINING_DPI / 72
+        x0, y0, x1, y1 = CJEPA_TRAINING_PT
+        cmd = ["pdftoppm", "-png", "-singlefile", "-f", "1", "-l", "1",
+               "-r", str(CJEPA_TRAINING_DPI), "-x", str(round(x0 * k)), "-y", str(round(y0 * k)),
+               "-W", str(round((x1 - x0) * k)), "-H", str(round((y1 - y0) * k)),
+               str(config.PAPER_PDF), str(out.with_suffix(""))]
+        subprocess.run(cmd, check=True, timeout=120)
+        # The panel is a rounded box on a white page: paint the white outside it (connected
+        # to the image border) with the panel background, which is the poster block colour.
+        from PIL import ImageDraw
+
+        im = Image.open(out).convert("RGB")
+        surface = tuple(int(SURFACE[i:i + 2], 16) for i in (1, 3, 5))
+        w, h = im.size
+        for xy in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (w // 2, 0), (0, h // 2),
+                   (w - 1, h // 2), (w // 2, h - 1)):
+            if min(im.getpixel(xy)) > 250:
+                ImageDraw.floodfill(im, xy, surface, thresh=8)
+        im.save(out)
+    else:
+        print(f"{config.PAPER_PDF} or pdftoppm missing: low-resolution crop of architecture.png")
+        src = config.REPO_ROOT / "static" / "architecture.png"
+        Image.open(src).crop(CJEPA_TRAINING_BOX).save(out)
+    print(f"Wrote {out} {Image.open(out).size}")
 
 
 # --- C-JEPA paper figure: object-level masking (right half of static/architecture.png) ---

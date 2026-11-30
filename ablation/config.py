@@ -11,6 +11,7 @@ SLOTS_PKL_PATH = REPO_ROOT / "checkpoints" / "clevrer_videosaur_slots.pkl"
 SLOTS_SUBSET_PATH = REPO_ROOT / "data" / "slots_val_subset.npz"
 SLOTS_SPLIT = "val"
 CKPT_DIR = REPO_ROOT / "checkpoints" / "cjepa-ckpts"
+PAPER_PDF = REPO_ROOT / "data" / "c-jepa.pdf"  # arXiv 2602.11389v2; its Figure 1 is vector
 CKPT_PATHS = {
     "cjepa": CKPT_DIR / "clevrer_videosaur_4_epoch_30_object.ckpt",  # 4/7 masked
     "ocjepa": CKPT_DIR / "clevrer_videosaur_0_epoch_30_object.ckpt",  # 0/7 masked

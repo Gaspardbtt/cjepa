@@ -27,6 +27,7 @@ matplotlib.use("Agg")
 import av
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib import patheffects
 from matplotlib.lines import Line2D
 from matplotlib.patches import Circle, FancyArrowPatch, Rectangle
 
@@ -214,9 +215,14 @@ def fig1() -> None:
 def fig_removal() -> None:
     """Removal only (poster): one grid, B's tokens cut from attention."""
     T, Th, n = config.TOTAL_FRAMES, config.HISTORY_FRAMES, len(ROWS)
-    fig = plt.figure(figsize=(25.2 * CM, 7.6 * CM))
-    ax = fig.add_axes([0.0, 0.13, 1.0, 0.87])
+    fig = plt.figure(figsize=(25.2 * CM, 8.6 * CM))
+    ax = fig.add_axes([0.0, 0.12, 1.0, 0.88])
     draw_grid(ax, "removal", "", 0.0, ghost=True, band=False)
+    k0, h0 = config.EVAL_WINDOW
+    for t in (0, Th - 1, Th, Th + k0, Th + k0 + h0 - 1):  # frame of column t, relative to T
+        off = config.FRAME_STEP * (t - Th) + 1  # T-11 ... T-1 | T+1 ... T+19
+        ax.text(grid_x(t), -0.35, f"T{off:+d}".replace("-", "−"), ha="center", va="top",
+                fontsize=15, color=INK_2)
     x_cut, x_end = Th + GRID_GAP / 2, grid_x(T - 1) + 0.5
     ax.plot([x_cut, x_cut], [-0.2, n + 0.2], color=COLLISION, lw=3.5, zorder=1)
     for x, label, color, weight in ((Th / 2, "past", INK_2, "normal"),
@@ -225,7 +231,7 @@ def fig_removal() -> None:
         ax.text(x, n + 0.4, label, ha="center", va="bottom", fontsize=17, color=color,
                 weight=weight)
     ax.set_xlim(-1.3, x_end + 0.1)
-    ax.set_ylim(-0.25, n + 1.15)
+    ax.set_ylim(-1.05, n + 1.15)
     ax.set_aspect("equal")
     ax.axis("off")
     handles = [
@@ -241,7 +247,7 @@ def fig_removal() -> None:
 
 
 # --- C-JEPA paper figure: training pipeline (left half of static/architecture.png) ------
-CJEPA_TRAINING_BOX = (25, 100, 900, 800)  # without the panel title  # (left, top, right, bottom) pixels in architecture.png
+CJEPA_TRAINING_BOX = (35, 140, 885, 800)  # (left, top, right, bottom) px, tight, no title
 
 
 def cjepa_training() -> None:
@@ -458,9 +464,10 @@ def draw_example_panels(
         if m is not None:
             ax.contour(m.astype(float), levels=[0.5], colors=[color], linewidths=3)
 
-    def tag(ax: plt.Axes, xy: np.ndarray, away: np.ndarray, name: str, color: str) -> None:
+    def tag(ax: plt.Axes, xy: np.ndarray, away: np.ndarray, name: str, color: str,
+            dist: float = 42) -> None:
         """Letter placed on the side opposite to `away` (e.g. the velocity arrow)."""
-        d = -away / (np.linalg.norm(away) + 1e-6) * 42
+        d = -away / (np.linalg.norm(away) + 1e-6) * dist
         ax.text(*(xy + d), name, color=color, fontsize=24, weight="bold", ha="center",
                 va="center_baseline", zorder=7,
                 bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85,
@@ -471,9 +478,11 @@ def draw_example_panels(
     for obj, color, name in ((a, A_COLOR, "A"), (b, B_COLOR, "B")):
         p = gt[obj]
         outline(ax, obj, f_last, color)
-        v = (p[th - 1] - p[th - 2]) / (f_last - f_prev) * 8  # displacement over 8 frames
-        ax.add_patch(FancyArrowPatch(tuple(p[th - 1]), tuple(p[th - 1] + v), arrowstyle="-|>",
-                                     mutation_scale=30, color=color, lw=3.5, zorder=5))
+        v = (p[th - 1] - p[th - 2]) / (f_last - f_prev) * 14  # displacement over 14 frames
+        ax.add_patch(FancyArrowPatch(
+            tuple(p[th - 1]), tuple(p[th - 1] + v), arrowstyle="-|>", mutation_scale=38,
+            color=color, lw=5, zorder=5,
+            path_effects=[patheffects.withStroke(linewidth=9, foreground="white")]))
         tag(ax, p[th - 1], v, name, color)
     ax.set_title("1 · Before (T−1)", loc="left")
 
@@ -495,6 +504,9 @@ def draw_example_panels(
     ax.plot(*ex["without_b"].T, "-o", color=WITHOUT_B, lw=4.5, ms=10)
     ax.plot(*ex["with_b"][0], marker="*", ms=38, color=COLLISION, mec="white", mew=1.5,
             zorder=6, ls="none")
+    pa, pb = gt[a][th - 1], gt[b][th - 1]  # balls visible in the background frame (T-1)
+    tag(ax, pa, np.array([1.0, -0.6]), "A", A_COLOR, dist=50)  # lower left of A, in frame
+    tag(ax, pb, pa - pb, "B", B_COLOR)  # on the far side of B from A
     ax.set_title("3 · C-JEPA predicts A (zoom)", loc="left")
 
     for ax, box in zip(axes, (box_ctx, box_ctx, box_pred), strict=True):

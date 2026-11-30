@@ -471,6 +471,33 @@ def crop_box(
     return x0, x0 + w, y0, y0 + h
 
 
+def draw_outline(ax: plt.Axes, mask: np.ndarray | None, color: str) -> None:
+    """Contour of a derender object mask (nothing if the object has no mask)."""
+    if mask is not None:
+        ax.contour(mask.astype(float), levels=[0.5], colors=[color], linewidths=3)
+
+
+def tag(ax: plt.Axes, xy: np.ndarray, away: np.ndarray, name: str, color: str,
+        dist: float = 42, fontsize: float = 24) -> None:
+    """Letter placed on the side opposite to `away` (e.g. the velocity arrow)."""
+    d = -away / (np.linalg.norm(away) + 1e-6) * dist
+    ax.text(*(xy + d), name, color=color, fontsize=fontsize, weight="bold", ha="center",
+            va="center_baseline", zorder=7,
+            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85,
+                  "boxstyle": "round,pad=0.25"})
+
+
+def fig4a_legend_handles() -> list[Line2D]:
+    """Legend of the counterfactual example (poster figure and videos)."""
+    return [
+        Line2D([], [], color=A_COLOR, lw=3.5, label="A, real path"),
+        Line2D([], [], color=INK_2, lw=3.2, ls="--", label="A without collision"),
+        Line2D([], [], color=WITH_B, lw=4, marker="o", ms=9, label="predicted, B present"),
+        Line2D([], [], color=WITHOUT_B, lw=4, marker="o", ms=9, label="predicted, B removed"),
+        Line2D([], [], ls="none", marker="*", ms=24, color=COLLISION, label="collision"),
+    ]
+
+
 def draw_example_panels(
     axes: list[plt.Axes], ex: dict[str, Any], aspects: tuple[float, float]
 ) -> None:
@@ -489,18 +516,7 @@ def draw_example_panels(
                                    ex["real_A"][th - 1:]]), shape, aspects[1], margin=28)
 
     def outline(ax: plt.Axes, obj: int, frame: int, color: str) -> None:
-        m = gt["masks"].get((obj, frame))
-        if m is not None:
-            ax.contour(m.astype(float), levels=[0.5], colors=[color], linewidths=3)
-
-    def tag(ax: plt.Axes, xy: np.ndarray, away: np.ndarray, name: str, color: str,
-            dist: float = 42) -> None:
-        """Letter placed on the side opposite to `away` (e.g. the velocity arrow)."""
-        d = -away / (np.linalg.norm(away) + 1e-6) * dist
-        ax.text(*(xy + d), name, color=color, fontsize=24, weight="bold", ha="center",
-                va="center_baseline", zorder=7,
-                bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85,
-                      "boxstyle": "round,pad=0.25"})
+        draw_outline(ax, gt["masks"].get((obj, frame)), color)
 
     ax = axes[0]  # 1. before the collision
     ax.imshow(imgs[f_last])
@@ -564,14 +580,7 @@ def fig4a() -> None:
     fig = plt.figure(figsize=(FIG4A_SIZE[0] * CM, FIG4A_SIZE[1] * CM))
     axes, aspects = fig4a_axes(fig, y0=0.2, ph=0.70)
     draw_example_panels(axes, ex, aspects)
-    handles = [
-        Line2D([], [], color=A_COLOR, lw=3.5, label="A, real path"),
-        Line2D([], [], color=INK_2, lw=3.2, ls="--", label="A without collision"),
-        Line2D([], [], color=WITH_B, lw=4, marker="o", ms=9, label="predicted, B present"),
-        Line2D([], [], color=WITHOUT_B, lw=4, marker="o", ms=9, label="predicted, B removed"),
-        Line2D([], [], ls="none", marker="*", ms=24, color=COLLISION, label="collision"),
-    ]
-    fig.legend(handles=handles, loc="lower center", ncol=5, bbox_to_anchor=(0.5, -0.01),
+    fig.legend(handles=fig4a_legend_handles(), loc="lower center", ncol=5, bbox_to_anchor=(0.5, -0.01),
                fontsize=16.5, handlelength=1.8, columnspacing=1.0)
     save(fig, "fig4a_counterfactual_example")
 
@@ -733,23 +742,24 @@ def f4_candidates() -> None:
 POSTER_IMG_DIR = config.REPO_ROOT / "poster" / "img"  # LaTeX project, not versioned
 POSTER_FILES = ("cjepa_training.png", "fig_matching.pdf", "fig_removal.pdf",
                 "fig4a_counterfactual_example.pdf", "numbers.tex")
-# What the README shows, versioned. Its figures (cjepa_masking, fig_matching, fig1_ablation,
-# fig4a) are frozen there for now: export only refreshes the videos.
+# What the README shows, versioned (the paper figure is static/architecture.png, in full)
 ASSETS_DIR = config.REPO_ROOT / "assets"
+ASSET_FILES = ("fig_matching.png", "fig_removal.png", "fig4a_counterfactual_example.png")
 
 
 def export() -> None:
-    """poster/img/: what poster/poster.tex needs. assets/videos/: the counterfactual videos
-    (every MP4 and the GIF of the fig4a example)."""
+    """poster/img/: what poster/poster.tex needs. assets/: the README figures, plus the
+    counterfactual videos in assets/videos/ (every MP4 and the GIF of the fig4a example)."""
     import shutil
 
-    missing = [f for f in POSTER_FILES if not (OUT_DIR / f).exists()]
-    if missing:
-        raise FileNotFoundError(f"Generate first (missing in {OUT_DIR}): {missing}")
-    POSTER_IMG_DIR.mkdir(parents=True, exist_ok=True)
-    for f in POSTER_FILES:
-        shutil.copy2(OUT_DIR / f, POSTER_IMG_DIR / f)
-    print(f"Copied {len(POSTER_FILES)} files to {POSTER_IMG_DIR}")
+    for out_dir, files in ((POSTER_IMG_DIR, POSTER_FILES), (ASSETS_DIR, ASSET_FILES)):
+        missing = [f for f in files if not (OUT_DIR / f).exists()]
+        if missing:
+            raise FileNotFoundError(f"Generate first (missing in {OUT_DIR}): {missing}")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for f in files:
+            shutil.copy2(OUT_DIR / f, out_dir / f)
+        print(f"Copied {len(files)} files to {out_dir}")
 
     video_dir = config.FIGURES_DIR / "videos"
     if not video_dir.exists():

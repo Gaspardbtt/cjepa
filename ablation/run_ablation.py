@@ -74,21 +74,29 @@ def build_masks() -> torch.Tensor:
 
 
 def masked_input(
-    slots: torch.Tensor, masks: torch.Tensor, predictor: MaskedSlotPredictor
+    slots: torch.Tensor,
+    masks: torch.Tensor,
+    predictor: MaskedSlotPredictor,
+    drop_identity: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Batched version of probing.utils.prepare_masked_input (same formula).
 
     slots: [T, S, D] (history at steps 0-5, anything at 6-15); masks: [C, S, T].
     Visible token = slot + time_pe[t]; hidden = mask_token + time_pe[t] + id_proj(z_t0).
+    drop_identity [C, S] bool (optional): for these (condition, slot), hidden tokens get no
+    id_proj(z_t0) term (mask_token + time_pe[t] only).
     Returns [C, T*S, D].
     """
     T = slots.shape[0]
     time_pe = predictor.time_pos_embed[0, :T]  # [T, 1, D]
     anchor_queries = predictor.id_projector(slots[0])  # [S, D]
-    query = predictor.mask_token + time_pe + anchor_queries.unsqueeze(0)  # [T, S, D]
+    identity = anchor_queries.unsqueeze(0).unsqueeze(0)  # [1, 1, S, D]
+    if drop_identity is not None:
+        identity = identity * (~drop_identity).float()[:, None, :, None]  # [C, 1, S, D]
+    query = predictor.mask_token + time_pe + identity  # [C or 1, T, S, D]
     visible = slots + time_pe  # [T, S, D]
     mask_tsd = masks.transpose(1, 2).unsqueeze(-1)  # [C, T, S, 1]
-    x = torch.where(mask_tsd, visible.unsqueeze(0), query.unsqueeze(0))  # [C, T, S, D]
+    x = torch.where(mask_tsd, visible.unsqueeze(0), query)  # [C, T, S, D]
     return rearrange(x, "c t s d -> c (t s) d")
 
 
@@ -118,12 +126,13 @@ def predict_conditions(
     masks: torch.Tensor,
     predictor: MaskedSlotPredictor,
     key_mask: torch.Tensor | None = None,
+    drop_identity: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """history: [6, S, D] -> predictions at all steps for each condition [C, T, S, D]."""
     S, D = history.shape[1:]
     slots = torch.zeros(config.TOTAL_FRAMES, S, D, device=history.device)
     slots[: config.HISTORY_FRAMES] = history
-    x = masked_input(slots, masks, predictor)
+    x = masked_input(slots, masks, predictor, drop_identity)
     if key_mask is None:
         out = predictor.transformer(x)
     else:
@@ -134,13 +143,20 @@ def predict_conditions(
 
 def ablation_inputs(
     ablation: str, device: str
-) -> tuple[torch.Tensor, torch.Tensor | None]:
-    """Input masks [C, S, T] and attention key mask [C, T*S] (or None) of an ablation."""
+) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
+    """Input masks [C, S, T], attention key mask [C, T*S] (or None) and identity-drop
+    flags [C, S] (or None) of an ablation."""
     config.suffix(ablation)  # validates the name
     masks = build_masks().to(device)
     if ablation == "history":
-        return masks, None
-    return masks[:1].expand_as(masks).clone(), build_removal_key_mask(device)
+        return masks, None, None
+    if ablation == "history_anchor":
+        drop = torch.zeros(config.N_CONDITIONS, config.NUM_SLOTS, dtype=torch.bool, device=device)
+        for k in range(config.NUM_SLOTS):
+            masks[k + 1, k, : config.HISTORY_FRAMES] = False  # anchor t=0 hidden too
+            drop[k + 1, k] = True
+        return masks, None, drop
+    return masks[:1].expand_as(masks).clone(), build_removal_key_mask(device), None
 
 
 def window_inputs(
@@ -171,9 +187,10 @@ def check_window(
     masks: torch.Tensor,
     predictor: MaskedSlotPredictor,
     key_mask: torch.Tensor | None,
+    drop_identity: torch.Tensor | None = None,
 ) -> None:
     """Sanity checks printed for one window; err = [8, 7] errors at T+1."""
-    pred = predict_conditions(history, masks, predictor, key_mask)[
+    pred = predict_conditions(history, masks, predictor, key_mask, drop_identity)[
         0, config.TARGET_POSITION
     ]
     ref = predictor.inference(history.unsqueeze(0))[0, 0]
@@ -182,7 +199,7 @@ def check_window(
     if not torch.allclose(pred, ref, atol=1e-5):
         raise AssertionError("Reference condition differs from predictor.inference()")
 
-    again = predict_conditions(history, masks, predictor, key_mask)[
+    again = predict_conditions(history, masks, predictor, key_mask, drop_identity)[
         :, config.TARGET_POSITION
     ]
     if not np.array_equal(((again - target) ** 2).sum(-1).cpu().numpy(), err):
@@ -252,7 +269,7 @@ def run(
         )
     slots_npz = np.load(config.SLOTS_SUBSET_PATH)
     predictor = load_predictor(model, device)
-    masks, key_mask = ablation_inputs(ablation, device)
+    masks, key_mask, drop_identity = ablation_inputs(ablation, device)
 
     C, H, S = config.N_CONDITIONS, config.PRED_FRAMES, config.NUM_SLOTS
     errors_h = np.empty((len(windows), C, H, S), np.float32)
@@ -263,14 +280,15 @@ def run(
         history_np, future_np = window_inputs(w, slots_npz[key])
         history = torch.from_numpy(history_np).float().to(device)
         future = torch.from_numpy(future_np).float().to(device)  # [10, S, D]
-        pred = predict_conditions(history, masks, predictor, key_mask)[
+        pred = predict_conditions(history, masks, predictor, key_mask, drop_identity)[
             :, config.HISTORY_FRAMES :
         ]
         errors_h[i] = ((pred - future) ** 2).sum(-1).cpu().numpy()  # [C, 10, S]
         if check:
             print(f"Window {w['video_id']}/{w['event_index']}:")
             check_window(
-                history, future[0], errors_h[i][:, 0], w, masks, predictor, key_mask
+                history, future[0], errors_h[i][:, 0], w, masks, predictor, key_mask,
+                drop_identity,
             )
         if (i + 1) % 1000 == 0:
             print(f"{i + 1}/{len(windows)} windows")

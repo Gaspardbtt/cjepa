@@ -29,8 +29,10 @@ ERRORS_INDEX_PATH = RESULTS_DIR / "errors_index.csv"
 
 
 # history: slot k hidden at steps 1-5 (anchor kept); removal: every token of slot k
-# (anchor, history, future queries) made unreadable by all tokens (attention key mask).
-ABLATIONS = ("history", "removal")
+# (anchor, history, future queries) made unreadable by all tokens (attention key mask);
+# history_anchor (exploratory, 30/11): slot k hidden at steps 0-5 (anchor included) and its
+# tokens lose the identity term phi(anchor) -> mask_token + time_pe; keys stay readable.
+ABLATIONS = ("history", "removal", "history_anchor")
 
 
 def suffix(ablation: str) -> str:

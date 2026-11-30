@@ -48,10 +48,11 @@ from ablation.windows import load_windows
 
 MODEL = "cjepa"
 OUT_DIR = config.FIGURES_DIR / "videos"
-SIZE_CM = (30.0, 11.5)
+SIZE_CM = (30.0, 10.6)
 DPI = 110
 # Panels [left, bottom, width, height] in figure fraction: real video | prediction (zoom)
-PANELS = ((0.005, 0.2, 0.40, 0.66), (0.42, 0.2, 0.575, 0.66))
+PANELS = ((0.005, 0.135, 0.40, 0.745), (0.42, 0.135, 0.575, 0.745))
+TITLE = {"fontsize": 17, "pad": 8}
 HOLD_S = 2.5  # the last image stays this long
 GIF_WIDTH = 1040  # px, for the README
 # Colours forced into the GIF palette (an adaptive palette loses the thin coloured lines)
@@ -148,7 +149,7 @@ def render(
                 mew=1.5,
                 zorder=6,
             )
-        ax_r.set_title("Real video", loc="left", fontsize=17)
+        ax_r.set_title("Real video", loc="left", **TITLE)
 
         ax_p.imshow(background)
         if q == 0:
@@ -178,7 +179,7 @@ def render(
                 zorder=6,
                 ls="none",
             )
-        ax_p.set_title("C-JEPA predicts A (zoom)", loc="left", fontsize=17)
+        ax_p.set_title("C-JEPA predicts A (zoom)", loc="left", **TITLE)
 
         for ax, box in ((ax_r, box_real), (ax_p, box_pred)):
             ax.set_xlim(box[0], box[1])
@@ -188,21 +189,13 @@ def render(
             "observed" if f < t_col else ("collision" if f == t_col else "predicted")
         )
         t_label = f"T{f - t_col:+d}".replace("-", "−") if f != t_col else "T"
-        fig.text(
-            0.995,
-            0.965,
-            f"{t_label} · {phase}",
-            ha="right",
-            va="top",
-            fontsize=17,
-            weight="bold",
-            color=INK_2,
-        )
+        # time on the same baseline as the panel titles
+        ax_p.set_title(f"{t_label} · {phase}", loc="right", weight="bold", color=INK_2, **TITLE)
         fig.legend(
             handles=fig4a_legend_handles(),
             loc="lower center",
             ncol=5,
-            bbox_to_anchor=(0.5, 0.0),
+            bbox_to_anchor=(0.5, -0.01),
             fontsize=13,
             handlelength=1.6,
             columnspacing=1.0,

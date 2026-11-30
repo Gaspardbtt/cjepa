@@ -132,8 +132,9 @@ def grid_x(t: int) -> float:
     return t + 0.5 + (GRID_GAP if t >= config.HISTORY_FRAMES else 0.0)
 
 
-def draw_grid(ax: plt.Axes, kind: str, title: str, y0: float) -> None:
-    """One ablation (rows A, B, C) drawn with its bottom at y0, title above-left."""
+def draw_grid(ax: plt.Axes, kind: str, title: str, y0: float, ghost: bool = False) -> None:
+    """One ablation (rows A, B, C) drawn with its bottom at y0, title above-left.
+    ghost: draw the removed slot's tokens as faint dashed circles."""
     T, Th = config.TOTAL_FRAMES, config.HISTORY_FRAMES
     k0, h0 = config.EVAL_WINDOW
     ev0, ev1 = Th + k0, Th + k0 + h0  # evaluated columns [ev0, ev1)
@@ -146,6 +147,9 @@ def draw_grid(ax: plt.Axes, kind: str, title: str, y0: float) -> None:
         removed = letter == "B" and kind == "removal"
         for t in range(T):
             if removed:
+                if ghost:
+                    ax.add_patch(Circle((grid_x(t), y), r_c, fill=False, edgecolor=MUTED,
+                                        lw=1.2, ls=(0, (2, 2)), alpha=0.6, zorder=2))
                 continue
             observed = t < Th and not (letter == "B" and kind == "history" and t >= 1)
             fill, edge = (OBS_FILL, OBS_EDGE) if observed else (MASK_FILL, MASK_EDGE)
@@ -201,6 +205,48 @@ def fig1() -> None:
     fig.legend(handles, names, loc="lower center", ncol=4, bbox_to_anchor=(0.5, -0.02),
                fontsize=16, handlelength=1.3, columnspacing=1.8, handletextpad=0.5)
     save(fig, "fig1_ablation")
+
+
+def fig_removal() -> None:
+    """Removal only (poster): one grid, B's tokens cut from attention."""
+    T, Th, n = config.TOTAL_FRAMES, config.HISTORY_FRAMES, len(ROWS)
+    fig = plt.figure(figsize=(25.2 * CM, 7.6 * CM))
+    ax = fig.add_axes([0.0, 0.13, 1.0, 0.87])
+    draw_grid(ax, "removal", "", 0.0, ghost=True)
+    x_cut, x_end = Th + GRID_GAP / 2, grid_x(T - 1) + 0.5
+    ax.plot([x_cut, x_cut], [-0.2, n + 0.2], color=COLLISION, lw=3.5, zorder=1)
+    for x, label, color, weight in ((Th / 2, "past", INK_2, "normal"),
+                                    (x_cut, "collision", COLLISION, "bold"),
+                                    ((grid_x(Th) + x_end) / 2, "future", INK_2, "normal")):
+        ax.text(x, n + 0.4, label, ha="center", va="bottom", fontsize=17, color=color,
+                weight=weight)
+    ax.set_xlim(-1.3, x_end + 0.1)
+    ax.set_ylim(-0.25, n + 1.15)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    handles = [
+        Line2D([], [], ls="none", marker="o", ms=14, mfc=OBS_FILL, mec=OBS_EDGE, mew=1.6),
+        Line2D([], [], ls="none", marker="o", ms=14, mfc=MASK_FILL, mec=MASK_EDGE, mew=1.6),
+        Rectangle((0, 0), 1, 1, facecolor=EVAL_BAND, edgecolor=INK, lw=2.0),
+    ]
+    fig.legend(handles, ["observed", "predicted", "error on A"], loc="lower center", ncol=3,
+               bbox_to_anchor=(0.5, -0.02), fontsize=16, handlelength=1.3, columnspacing=2.2,
+               handletextpad=0.5)
+    save(fig, "fig_removal")
+
+
+# --- C-JEPA paper figure: training pipeline (left half of static/architecture.png) ------
+CJEPA_TRAINING_BOX = (25, 30, 900, 800)  # (left, top, right, bottom) pixels in architecture.png
+
+
+def cjepa_training() -> None:
+    """Crop of the paper's figure [1] keeping only its 'C-JEPA Training' panel."""
+    from PIL import Image
+
+    src = config.REPO_ROOT / "static" / "architecture.png"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    Image.open(src).crop(CJEPA_TRAINING_BOX).save(OUT_DIR / "cjepa_training.png")
+    print(f"Wrote {OUT_DIR / 'cjepa_training.png'}")
 
 
 # --- C-JEPA paper figure: object-level masking (right half of static/architecture.png) ---
@@ -500,6 +546,7 @@ def numbers() -> None:
                 metric="top1",
             )
             macros[f"TopOne{ab_tag}{tag_}"] = f"{float(r['value']):.2f}"
+            macros[f"TopOne{ab_tag}{tag_}Pct"] = f"{100 * float(r['value']):.0f}"
             rr = get(
                 rows,
                 section="ablation",
@@ -560,6 +607,7 @@ def numbers() -> None:
     macros["Chance"] = (
         f"{float(get(rows, section='ablation', thresholds='main', ablation='removal', model='cjepa', metric='chance')['value']):.2f}"
     )
+    macros["ChancePct"] = f"{100 * float(macros['Chance']):.0f}"
     macros["NTargets"] = r["n"]
     macros["NWindows"] = r["n_windows"]
     macros["NTargetsRob"] = get(
@@ -634,26 +682,25 @@ def f4_candidates() -> None:
 
 # --- Export for the LaTeX project (local) and the README (versioned) ----------------------
 POSTER_IMG_DIR = config.REPO_ROOT / "poster" / "img"  # LaTeX project, not versioned
-POSTER_FILES = ("cjepa_masking.png", "fig_matching.pdf", "fig1_ablation.pdf",
+POSTER_FILES = ("cjepa_training.png", "fig_matching.pdf", "fig_removal.pdf",
                 "fig4a_counterfactual_example.pdf", "numbers.tex")
-ASSETS_DIR = config.REPO_ROOT / "assets"  # what the README shows, versioned
-ASSET_FILES = ("cjepa_masking.png", "fig_matching.png", "fig1_ablation.png",
-               "fig4a_counterfactual_example.png")
+# What the README shows, versioned. Its figures (cjepa_masking, fig_matching, fig1_ablation,
+# fig4a) are frozen there for now: export only refreshes the videos.
+ASSETS_DIR = config.REPO_ROOT / "assets"
 
 
 def export() -> None:
-    """poster/img/: what poster/poster.tex needs. assets/: the README figures, plus the
-    counterfactual videos in assets/videos/ (every MP4 and the GIF of the fig4a example)."""
+    """poster/img/: what poster/poster.tex needs. assets/videos/: the counterfactual videos
+    (every MP4 and the GIF of the fig4a example)."""
     import shutil
 
-    for out_dir, files in ((POSTER_IMG_DIR, POSTER_FILES), (ASSETS_DIR, ASSET_FILES)):
-        missing = [f for f in files if not (OUT_DIR / f).exists()]
-        if missing:
-            raise FileNotFoundError(f"Generate first (missing in {OUT_DIR}): {missing}")
-        out_dir.mkdir(parents=True, exist_ok=True)
-        for f in files:
-            shutil.copy2(OUT_DIR / f, out_dir / f)
-        print(f"Copied {len(files)} files to {out_dir}")
+    missing = [f for f in POSTER_FILES if not (OUT_DIR / f).exists()]
+    if missing:
+        raise FileNotFoundError(f"Generate first (missing in {OUT_DIR}): {missing}")
+    POSTER_IMG_DIR.mkdir(parents=True, exist_ok=True)
+    for f in POSTER_FILES:
+        shutil.copy2(OUT_DIR / f, POSTER_IMG_DIR / f)
+    print(f"Copied {len(POSTER_FILES)} files to {POSTER_IMG_DIR}")
 
     video_dir = config.FIGURES_DIR / "videos"
     if not video_dir.exists():
@@ -670,7 +717,9 @@ def export() -> None:
 
 FIGURES = {
     "cjepa_masking": cjepa_masking,
+    "cjepa_training": cjepa_training,
     "fig1": fig1,
+    "fig_removal": fig_removal,
     "matching": fig_matching,
     "fig4a": fig4a,
     "numbers": numbers,

@@ -132,16 +132,20 @@ def grid_x(t: int) -> float:
     return t + 0.5 + (GRID_GAP if t >= config.HISTORY_FRAMES else 0.0)
 
 
-def draw_grid(ax: plt.Axes, kind: str, title: str, y0: float, ghost: bool = False) -> None:
+def draw_grid(ax: plt.Axes, kind: str, title: str, y0: float, ghost: bool = False,
+              band: bool = True) -> None:
     """One ablation (rows A, B, C) drawn with its bottom at y0, title above-left.
-    ghost: draw the removed slot's tokens as faint dashed circles."""
+    ghost: draw the removed slot's tokens as faint dashed circles.
+    band: shade the evaluated steps on every row (else only the frame on A)."""
     T, Th = config.TOTAL_FRAMES, config.HISTORY_FRAMES
     k0, h0 = config.EVAL_WINDOW
     ev0, ev1 = Th + k0, Th + k0 + h0  # evaluated columns [ev0, ev1)
     n, r_c = len(ROWS), 0.42
     x_end = grid_x(T - 1) + 0.5
-    ax.add_patch(Rectangle((grid_x(ev0) - 0.5, y0 - 0.08), grid_x(ev1 - 1) - grid_x(ev0) + 1,
-                           n + 0.16, facecolor=EVAL_BAND, edgecolor="none", zorder=0))
+    if band:
+        ax.add_patch(Rectangle((grid_x(ev0) - 0.5, y0 - 0.08),
+                               grid_x(ev1 - 1) - grid_x(ev0) + 1, n + 0.16,
+                               facecolor=EVAL_BAND, edgecolor="none", zorder=0))
     for r, (letter, color) in enumerate(ROWS):
         y = y0 + n - 1 - r + 0.5
         removed = letter == "B" and kind == "removal"
@@ -212,7 +216,7 @@ def fig_removal() -> None:
     T, Th, n = config.TOTAL_FRAMES, config.HISTORY_FRAMES, len(ROWS)
     fig = plt.figure(figsize=(25.2 * CM, 7.6 * CM))
     ax = fig.add_axes([0.0, 0.13, 1.0, 0.87])
-    draw_grid(ax, "removal", "", 0.0, ghost=True)
+    draw_grid(ax, "removal", "", 0.0, ghost=True, band=False)
     x_cut, x_end = Th + GRID_GAP / 2, grid_x(T - 1) + 0.5
     ax.plot([x_cut, x_cut], [-0.2, n + 0.2], color=COLLISION, lw=3.5, zorder=1)
     for x, label, color, weight in ((Th / 2, "past", INK_2, "normal"),
@@ -227,16 +231,17 @@ def fig_removal() -> None:
     handles = [
         Line2D([], [], ls="none", marker="o", ms=14, mfc=OBS_FILL, mec=OBS_EDGE, mew=1.6),
         Line2D([], [], ls="none", marker="o", ms=14, mfc=MASK_FILL, mec=MASK_EDGE, mew=1.6),
-        Rectangle((0, 0), 1, 1, facecolor=EVAL_BAND, edgecolor=INK, lw=2.0),
+        Rectangle((0, 0), 1, 1, fill=False, edgecolor=INK, lw=2.6),
     ]
-    fig.legend(handles, ["observed", "predicted", "error on A"], loc="lower center", ncol=3,
+    fig.legend(handles, ["observed slot", "predicted slot", "error on A"], loc="lower center",
+               ncol=3,
                bbox_to_anchor=(0.5, -0.02), fontsize=16, handlelength=1.3, columnspacing=2.2,
                handletextpad=0.5)
     save(fig, "fig_removal")
 
 
 # --- C-JEPA paper figure: training pipeline (left half of static/architecture.png) ------
-CJEPA_TRAINING_BOX = (25, 30, 900, 800)  # (left, top, right, bottom) pixels in architecture.png
+CJEPA_TRAINING_BOX = (25, 100, 900, 800)  # without the panel title  # (left, top, right, bottom) pixels in architecture.png
 
 
 def cjepa_training() -> None:
@@ -547,6 +552,8 @@ def numbers() -> None:
             )
             macros[f"TopOne{ab_tag}{tag_}"] = f"{float(r['value']):.2f}"
             macros[f"TopOne{ab_tag}{tag_}Pct"] = f"{100 * float(r['value']):.0f}"
+            macros[f"TopOne{ab_tag}{tag_}LoPct"] = f"{100 * float(r['ci_lo']):.0f}"
+            macros[f"TopOne{ab_tag}{tag_}HiPct"] = f"{100 * float(r['ci_hi']):.0f}"
             rr = get(
                 rows,
                 section="ablation",

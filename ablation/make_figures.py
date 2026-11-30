@@ -215,8 +215,8 @@ def fig1() -> None:
 def fig_removal() -> None:
     """Removal only (poster): one grid, B's tokens cut from attention."""
     T, Th, n = config.TOTAL_FRAMES, config.HISTORY_FRAMES, len(ROWS)
-    fig = plt.figure(figsize=(25.2 * CM, 8.6 * CM))
-    ax = fig.add_axes([0.0, 0.12, 1.0, 0.88])
+    fig = plt.figure(figsize=(25.2 * CM, 8.1 * CM))
+    ax = fig.add_axes([0.0, 0.13, 1.0, 0.87])
     draw_grid(ax, "removal", "", 0.0, ghost=True, band=False)
     k0, h0 = config.EVAL_WINDOW
     for t in (0, Th - 1, Th, Th + k0, Th + k0 + h0 - 1):  # frame of column t, relative to T
@@ -492,7 +492,8 @@ def draw_example_panels(
         p = gt[obj]
         outline(ax, obj, frames[-1], color)
         ax.plot(*np.vstack([p[th - 1], p[th], p[fut]]).T, "-", color=color, lw=3.5)
-        tag(ax, p[-1], p[th] - p[-1], name, color)
+        away = np.array([0.0, 1.0]) if name == "A" else p[th] - p[-1]  # A: above, off the edge
+        tag(ax, p[-1], away, name, color)
     ax.plot(*star, marker="*", ms=34, color=COLLISION, mec="white", mew=1.5, zorder=6)
     ax.set_title("2 · Real outcome", loc="left")
 

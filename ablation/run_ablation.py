@@ -5,8 +5,11 @@ Condition 0 = reference (full scene); condition k+1 = slot k ablated:
   --ablation removal: slot k removed entirely -- no token can attend to any token of
     slot k (anchor, history, future queries), via an attention key mask in every layer.
     Equivalent to deleting its 16 tokens (LayerNorm/MLP act per token, no slot embedding).
+  --ablation history_anchor (exploratory): slot k hidden at history steps 0-5 (anchor
+    included) and its tokens lose the identity term phi(anchor) (mask_token + time_pe);
+    its keys stay readable.
 
-Saved in results/errors_<model>[_removal].npz:
+Saved in results/errors_<model>[_removal|_history_anchor].npz:
   err_h     [n, 8, 10, 7]  err_h[i, c, j, s] = ||z_hat - z||^2 of slot s at future step j+1
                            (frame T+1+2j) under condition c; NaN past the end of the video
   horizons  [10]           1..10
@@ -151,7 +154,9 @@ def ablation_inputs(
     if ablation == "history":
         return masks, None, None
     if ablation == "history_anchor":
-        drop = torch.zeros(config.N_CONDITIONS, config.NUM_SLOTS, dtype=torch.bool, device=device)
+        drop = torch.zeros(
+            config.N_CONDITIONS, config.NUM_SLOTS, dtype=torch.bool, device=device
+        )
         for k in range(config.NUM_SLOTS):
             masks[k + 1, k, : config.HISTORY_FRAMES] = False  # anchor t=0 hidden too
             drop[k + 1, k] = True
@@ -287,7 +292,13 @@ def run(
         if check:
             print(f"Window {w['video_id']}/{w['event_index']}:")
             check_window(
-                history, future[0], errors_h[i][:, 0], w, masks, predictor, key_mask,
+                history,
+                future[0],
+                errors_h[i][:, 0],
+                w,
+                masks,
+                predictor,
+                key_mask,
                 drop_identity,
             )
         if (i + 1) % 1000 == 0:

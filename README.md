@@ -17,7 +17,7 @@ In CLEVRER collisions (B hits A), we **remove** one object at a time from a froz
 
 Do we think, plan and predict with *pixel patches*? Cognitive science suggests that we reason over **objects and their causal relations** (a debated view). Object-centric world models follow this intuition, but they can still **ignore interactions** and extrapolate each object on its own.
 
-> **Can training alone force a model to use interactions?**
+> **Can we make interaction-dependent prediction necessary under the learning objective?**
 
 ## 2. C-JEPA
 
